@@ -31,6 +31,14 @@ void main() {
     expect(supportsIframePrinting('$ipad $mobileSafari'), isTrue);
   });
 
+  test('a Safari signature with an extra browser token keeps the PDF link', () {
+    expect(supportsIframePrinting('$iphone $mobileSafari Brave'), isFalse);
+    expect(
+      supportsIframePrinting('$iphone OtherBrowser/1.0 $mobileSafari'),
+      isFalse,
+    );
+  });
+
   test('other mobile browsers keep the existing PDF link', () {
     for (final browser in ['CriOS/128.0', 'FxiOS/130.0', 'EdgiOS/128.0']) {
       expect(
