@@ -15,3 +15,18 @@
  */
 
 const isAndroid = false;
+
+final _mobileSafari = RegExp(
+  r'\b(?:iPhone|iPad|iPod)\b.*\bVersion/\S+ Mobile/\S+ Safari/',
+);
+
+bool supportsIframePrinting(String userAgent) {
+  if (userAgent.contains('Mobile')) {
+    // Mobile Safari can print the PDF in an iframe after asynchronous layout.
+    // Other iOS browsers also advertise Safari but have their own product token.
+    return _mobileSafari.hasMatch(userAgent);
+  }
+  return userAgent.contains('Chrome') ||
+      userAgent.contains('Safari') ||
+      userAgent.contains('Firefox');
+}
