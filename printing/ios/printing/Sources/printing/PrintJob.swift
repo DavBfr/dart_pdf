@@ -25,6 +25,33 @@ var selectedPrinters = [String: UIPrinter]()
 var pickedPrinter: UIPrinter?
 
 public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate {
+    /// One dynamic-layout document request issued by numberOfPages. Each
+    /// request has its own waiter so a reply consumed by one caller can't
+    /// leave a shared semaphore count wrong for the next one.
+    public final class LayoutRequest {
+        let id: Int
+        let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var _completed = false
+
+        init(id: Int) {
+            self.id = id
+        }
+
+        var completed: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return _completed
+        }
+
+        func complete() {
+            lock.lock()
+            _completed = true
+            lock.unlock()
+            semaphore.signal()
+        }
+    }
+
     private var printing: PrintingPlugin
     public var index: Int
     private let pdfDocumentLock = NSLock()
@@ -53,7 +80,8 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
     private var jobName: String?
     private var printerName: String?
     private var orientation: UIPrintInfo.Orientation?
-    private let semaphore = DispatchSemaphore(value: 0)
+    private let layoutLock = NSLock()
+    private var layoutSequence = 0
     private var dynamic = false
     private var currentSize: CGSize?
     private var forceCustomPrintPaper = false
@@ -77,29 +105,54 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
         }
     }
 
-    func cancelJob(_ error: String?) {
-        pdfDocument = nil
+    private func beginLayoutRequest() -> LayoutRequest {
+        layoutLock.lock()
+        defer { layoutLock.unlock() }
+        layoutSequence += 1
+        return LayoutRequest(id: layoutSequence)
+    }
+
+    /// A slow reply for a paper size the user has already left must not
+    /// replace the document of the current one.
+    private func isLatest(_ request: LayoutRequest?) -> Bool {
+        guard let request else { return true }
+        layoutLock.lock()
+        defer { layoutLock.unlock() }
+        return request.id == layoutSequence
+    }
+
+    func cancelJob(_ error: String?, for request: LayoutRequest? = nil) {
         if dynamic {
-            semaphore.signal()
+            if isLatest(request) {
+                pdfDocument = nil
+            }
+            request?.complete()
         } else {
+            pdfDocument = nil
             printing.onCompleted(printJob: self, completed: false, error: error as NSString?)
         }
     }
 
-    func setDocument(_ data: Data?) {
+    private static func loadDocument(_ data: Data?) -> CGPDFDocument? {
         // An empty or malformed document must not crash: CGDataProvider returns
         // nil for empty data, and CGPDFDocument returns nil for invalid data.
-        if let data, !data.isEmpty, let dataProvider = CGDataProvider(data: data as CFData) {
-            pdfDocument = CGPDFDocument(dataProvider)
-        } else {
-            pdfDocument = nil
+        guard let data, !data.isEmpty, let dataProvider = CGDataProvider(data: data as CFData) else {
+            return nil
         }
+        return CGPDFDocument(dataProvider)
+    }
 
+    func setDocument(_ data: Data?, for request: LayoutRequest? = nil) {
         if dynamic {
-            // Unblock the thread waiting in numberOfPages
-            semaphore.signal()
+            if isLatest(request) {
+                pdfDocument = PrintJob.loadDocument(data)
+            }
+            // Unblock the caller waiting in numberOfPages
+            request?.complete()
             return
         }
+
+        pdfDocument = PrintJob.loadDocument(data)
 
         if pdfDocument == nil {
             printing.onCompleted(printJob: self, completed: false, error: "Unable to load the PDF document")
@@ -151,8 +204,10 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
 
     override public var numberOfPages: Int {
         if dynamic {
+            let request = beginLayoutRequest()
             printing.onLayout(
                 printJob: self,
+                request: request,
                 width: paperRect.size.width,
                 height: paperRect.size.height,
                 marginLeft: printableRect.origin.x,
@@ -161,8 +216,18 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
                 marginBottom: paperRect.size.height - (printableRect.origin.y + printableRect.size.height)
             )
 
-            // Block the main thread, waiting for a document
-            semaphore.wait()
+            if Thread.isMainThread {
+                // UIKit calls this on the main thread after a paper size
+                // change. The document arrives as a method-channel reply on
+                // the main thread, so blocking here would deadlock: keep the
+                // run loop turning until the reply is in.
+                let deadline = Date(timeIntervalSinceNow: 30)
+                while !request.completed, Date() < deadline {
+                    RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+                }
+            } else {
+                request.semaphore.wait()
+            }
         }
 
         return pdfDocument?.numberOfPages ?? 0
