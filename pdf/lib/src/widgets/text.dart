@@ -259,6 +259,25 @@ class _TextDecoration {
   }
 }
 
+/// The word-split pattern, hoisted so layout does not rebuild it per line.
+final RegExp _splitWhitespace = RegExp(r'\s');
+
+/// Whether [s] is entirely printable ASCII with no space — text that cannot
+/// contain a word or line break under `\n` and [_splitWhitespace]. Kept
+/// deliberately narrower than "no ASCII whitespace": `\s` also matches
+/// Unicode whitespace such as U+00A0 and U+2000–U+200A, so any code unit
+/// outside printable ASCII disqualifies the string rather than risk
+/// reclassifying an exotic space as a word character.
+bool _isSingleAsciiWord(String s) {
+  for (var i = 0; i < s.length; i++) {
+    final c = s.codeUnitAt(i);
+    if (c <= 0x20 || c >= 0x7f) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class _Word extends _Span {
   _Word(this.text, TextStyle style, this.metrics) : super(style);
 
@@ -657,6 +676,36 @@ class RichTextContext extends WidgetContext {
 
 typedef Hyphenation = List<String> Function(String word);
 
+/// Signature of a function that splits a line of text into words that may be
+/// wrapped independently.
+///
+/// By default, lines are split at whitespace, which means that scripts without
+/// word separators (Chinese, Japanese, Korean...) are treated as a single
+/// word and can only be broken by the hard-splitting fallback, without any
+/// line breaking rule (no prohibition of closing punctuation at the beginning
+/// of a line, etc.).
+///
+/// Providing a custom splitter enables script-aware line wrapping, for
+/// instance breaking between CJK characters, or implementing the Unicode Line
+/// Breaking Algorithm (UAX #14):
+///
+/// ```dart
+/// RichText(
+///   text: TextSpan(
+///     text: '你好，世界',
+///     // Each CJK character may wrap independently. Spaces are not inserted
+///     // between the words, so the space width must be cleared.
+///     style: TextStyle(font: myCjkFont, wordSpacing: 0),
+///   ),
+///   lineSplitter: (line) => line.split(''),
+/// );
+/// ```
+///
+/// Whitespace runs must be returned the same way [String.split] does (as empty
+/// strings) when they are expected to keep their width, so that the default
+/// behavior is preserved for mixed content.
+typedef LineSplitter = List<String> Function(String line);
+
 class RichText extends Widget with SpanningWidget {
   RichText({
     required this.text,
@@ -668,6 +717,7 @@ class RichText extends Widget with SpanningWidget {
     this.maxLines,
     this.overflow = TextOverflow.visible,
     this.hyphenation,
+    this.lineSplitter,
   });
 
   static bool debug = false;
@@ -701,6 +751,12 @@ class RichText extends Widget with SpanningWidget {
   List<InlineSpan>? _preprocessed;
 
   final Hyphenation? hyphenation;
+
+  /// A custom function to split lines of text into words that may be wrapped
+  /// independently. When `null` (the default), lines are split at whitespace.
+  ///
+  /// See [LineSplitter] for details and for an example enabling CJK wrapping.
+  final LineSplitter? lineSplitter;
 
   void _appendDecoration(bool append, _TextDecoration td) {
     if (append && _decorations.isNotEmpty) {
@@ -953,16 +1009,34 @@ class RichText extends Widget with SpanningWidget {
           final space =
               font.stringMetrics(' ') * (style.fontSize! * textScaleFactor);
 
-          final spanLines =
-              (useArabic && _textDirection == TextDirection.rtl
-                      ? arabic.convert(span.text!)
-                      : useBidi && _textDirection == TextDirection.rtl
-                      ? bidi.logicalToVisual(span.text!)
-                      : span.text)!
-                  .split('\n');
+          final spanText = (useArabic && _textDirection == TextDirection.rtl
+              ? arabic.convert(span.text!)
+              : useBidi && _textDirection == TextDirection.rtl
+              ? bidi.logicalToVisual(span.text!)
+              : span.text)!;
+          // Fast path: a run of printable ASCII with no space is one word on
+          // one line, so both splits — and the regex engine behind the word
+          // split — can be skipped. Serial numbers and ticket numbers, the
+          // strings a document lays out by the hundreds of thousands, all
+          // qualify. Anything outside printable ASCII goes through the full
+          // split: `\s` matches Unicode whitespace (U+00A0, U+2000…) that a
+          // byte scan must not quietly reclassify as a word character. A
+          // custom [lineSplitter] must see every line, so it disables the
+          // fast path too.
+          final singleWord =
+              lineSplitter == null && _isSingleAsciiWord(spanText);
+          final spanLines = singleWord
+              ? <String>[spanText]
+              : spanText.split('\n');
 
           for (var line = 0; line < spanLines.length; line++) {
-            final words = spanLines[line].split(RegExp(r'\s'));
+            // Always a fresh list: an overflowing word is split in place
+            // below (words.insert), and aliasing spanLines would turn the
+            // remainder into an extra line.
+            final words = singleWord
+                ? <String>[spanText]
+                : lineSplitter?.call(spanLines[line]) ??
+                      spanLines[line].split(_splitWhitespace);
             for (var index = 0; index < words.length; index++) {
               final word = words[index];
 
@@ -1388,6 +1462,8 @@ class Text extends RichText {
     double textScaleFactor = 1.0,
     int? maxLines,
     TextOverflow? overflow,
+    Hyphenation? hyphenation,
+    LineSplitter? lineSplitter,
   }) : super(
          text: TextSpan(text: text, style: style),
          textAlign: textAlign,
@@ -1397,5 +1473,7 @@ class Text extends RichText {
          textScaleFactor: textScaleFactor,
          maxLines: maxLines,
          overflow: overflow,
+         hyphenation: hyphenation,
+         lineSplitter: lineSplitter,
        );
 }

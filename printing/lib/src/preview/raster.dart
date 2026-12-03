@@ -168,13 +168,17 @@ mixin PdfPreviewRaster on State<PdfPreviewCustom> {
         dpi: dpi,
         pages: widget.pages,
       )) {
+        final png = await page.toPng();
+
+        // `dispose()` clears `pages`, and this resumes after the await above:
+        // `pageNum` may no longer be a valid index by the time it does.
         if (!mounted) {
           _rastering = false;
           return;
         }
 
         final pdfPreviewPageData = PdfPreviewPageData(
-          image: MemoryImage(await page.toPng()),
+          image: MemoryImage(png),
           width: page.width,
           height: page.height,
         );
