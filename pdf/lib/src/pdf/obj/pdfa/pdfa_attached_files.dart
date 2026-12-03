@@ -13,7 +13,6 @@ import '../../format/object_base.dart';
 import '../../format/stream.dart';
 import '../../format/string.dart';
 import '../object.dart';
-import 'pdfa_date_format.dart';
 
 class PdfaAttachedFile {
   PdfaAttachedFile({
@@ -23,22 +22,33 @@ class PdfaAttachedFile {
     // ignore: non_constant_identifier_names
     @Deprecated('Use afRelationship instead') String? AFRelationship,
     String afRelationship = '/Alternative',
+    this.description,
+    this.modDate,
   }) : afRelationship = AFRelationship ?? afRelationship;
 
   final String name;
   final String data;
   final String afRelationship;
   final String subType;
+  final String? description;
+  final DateTime? modDate;
 }
 
 class PdfaAttachedFiles {
   PdfaAttachedFiles(PdfDocument pdfDocument, List<PdfaAttachedFile> files) {
-    for (var file in files) {
+    for (final file in files) {
       _files.add(
         _AttachedFileSpec(
           pdfDocument,
-          _AttachedFile(pdfDocument, file.name, file.data, file.subType),
+          _AttachedFile(
+            pdfDocument,
+            file.name,
+            file.data,
+            file.subType,
+            modDate: file.modDate,
+          ),
           file.afRelationship,
+          description: file.description,
         ),
       );
     }
@@ -80,10 +90,16 @@ class _AttachedFileNames extends PdfObject<PdfDict> {
 }
 
 class _AttachedFileSpec extends PdfObject<PdfDict> {
-  _AttachedFileSpec(PdfDocument pdfDocument, this._file, this.relationship)
-    : super(pdfDocument, params: PdfDict());
+  _AttachedFileSpec(
+    PdfDocument pdfDocument,
+    this._file,
+    this.relationship, {
+    this.description,
+  }) : super(pdfDocument, params: PdfDict());
+
   final _AttachedFile _file;
   final String relationship;
+  final String? description;
 
   @override
   void prepare() {
@@ -92,7 +108,11 @@ class _AttachedFileSpec extends PdfObject<PdfDict> {
     params['/Type'] = const PdfName('/Filespec');
     params['/F'] = PdfString(Uint8List.fromList(_file.fileName.codeUnits));
     params['/UF'] = PdfString(Uint8List.fromList(_file.fileName.codeUnits));
-    params['/EF'] = PdfDict({'/F': _file.ref()});
+    final desc = description;
+    if (desc != null) {
+      params['/Desc'] = PdfString.fromString(desc);
+    }
+    params['/EF'] = PdfDict({'/F': _file.ref(), '/UF': _file.ref()});
 
     params['/AFRelationship'] = PdfName(relationship);
   }
@@ -103,33 +123,33 @@ class _AttachedFile extends PdfObject<PdfDictStream> {
     PdfDocument pdfDocument,
     this.fileName,
     this.content,
-    this.subType,
-  ) : super(
-        pdfDocument,
-        params: PdfDictStream(compress: false, encrypt: false),
-      );
+    this.subType, {
+    this.modDate,
+  }) : super(
+         pdfDocument,
+         params: PdfDictStream(compress: false, encrypt: false),
+       );
 
   final String fileName;
   final String content;
   final String subType;
+  final DateTime? modDate;
 
   @override
   void prepare() {
     super.prepare();
 
-    final modDate = PdfaDateFormat().format(dt: DateTime.now());
+    final utf8Bytes = Uint8List.fromList(utf8.encode(content));
+    final effectiveModDate = modDate ?? DateTime.now();
+
     params['/Type'] = const PdfName('/EmbeddedFile');
-
     params['/Subtype'] = PdfName(subType);
-
     params['/Params'] = PdfDict({
-      '/Size': PdfNum(content.codeUnits.length),
-      '/ModDate': PdfString(
-        Uint8List.fromList('D:$modDate+00\'00\''.codeUnits),
-      ),
+      '/Size': PdfNum(utf8Bytes.length),
+      '/ModDate': PdfString.fromDate(effectiveModDate),
     });
 
-    params.data = Uint8List.fromList(utf8.encode(content));
+    params.data = utf8Bytes;
   }
 }
 
