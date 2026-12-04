@@ -34,6 +34,14 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
         let channel = FlutterMethodChannel(name: "net.nfet.printing", binaryMessenger: registrar.messenger())
         let instance = PrintingPlugin(channel)
         registrar.addMethodCallDelegate(instance, channel: channel)
+        // Publishing is what makes the engine call detachFromEngine(for:).
+        registrar.publish(instance)
+    }
+
+    public func detachFromEngine(for _: FlutterPluginRegistrar) {
+        for job in jobs.values {
+            job.cancelPendingLayouts()
+        }
     }
 
     /// Flutter method handlers
@@ -175,13 +183,16 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             }
         }
 
-        // A caller spinning a nested run loop on the main thread may itself be
-        // running inside a main-queue block, which stops the main queue from
-        // draining: dispatching there would never send the request.
+        // The main thread may be waiting in numberOfPages for this very request,
+        // running only Flutter's run loop mode, where the main dispatch queue is
+        // not drained. Schedule the send in that mode as well.
         if Thread.isMainThread {
             send()
         } else {
-            DispatchQueue.main.async(execute: send)
+            let mainLoop = CFRunLoopGetMain()
+            let modes = [CFRunLoopMode.commonModes.rawValue, PrintJob.flutterRunLoopMode.rawValue] as CFArray
+            CFRunLoopPerformBlock(mainLoop, modes, send)
+            CFRunLoopWakeUp(mainLoop)
         }
     }
 

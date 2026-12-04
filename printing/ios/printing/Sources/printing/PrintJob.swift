@@ -25,17 +25,31 @@ var selectedPrinters = [String: UIPrinter]()
 var pickedPrinter: UIPrinter?
 
 public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate {
-    /// One dynamic-layout document request issued by numberOfPages. Each
-    /// request has its own waiter so a reply consumed by one caller can't
-    /// leave a shared semaphore count wrong for the next one.
+    struct LayoutParams: Equatable {
+        let width: CGFloat
+        let height: CGFloat
+        let marginLeft: CGFloat
+        let marginTop: CGFloat
+        let marginRight: CGFloat
+        let marginBottom: CGFloat
+    }
+
+    /// One dynamic-layout document request issued by numberOfPages. Several
+    /// numberOfPages calls with the same layout share a request, so it is
+    /// awaited through a group that releases every waiter, including ones
+    /// that start waiting after it completed.
     public final class LayoutRequest {
         let id: Int
-        let semaphore = DispatchSemaphore(value: 0)
+        let params: LayoutParams
+        private let group = DispatchGroup()
         private let lock = NSLock()
         private var _completed = false
+        private var _succeeded = false
 
-        init(id: Int) {
+        init(id: Int, params: LayoutParams) {
             self.id = id
+            self.params = params
+            group.enter()
         }
 
         var completed: Bool {
@@ -44,13 +58,33 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
             return _completed
         }
 
-        func complete() {
+        var succeeded: Bool {
             lock.lock()
+            defer { lock.unlock() }
+            return _succeeded
+        }
+
+        func complete(succeeded: Bool) {
+            lock.lock()
+            if _completed {
+                lock.unlock()
+                return
+            }
             _completed = true
+            _succeeded = succeeded
             lock.unlock()
-            semaphore.signal()
+            group.leave()
+        }
+
+        func wait() {
+            group.wait()
         }
     }
+
+    /// The Flutter engine services its message loop in this run loop mode in
+    /// addition to the common modes. UIKit delivers no events in it, which is
+    /// what FlutterKeyboardManager relies on to wait for the framework.
+    static let flutterRunLoopMode = CFRunLoopMode("fmlMessageLoop" as CFString)
 
     private var printing: PrintingPlugin
     public var index: Int
@@ -82,6 +116,13 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
     private var orientation: UIPrintInfo.Orientation?
     private let layoutLock = NSLock()
     private var layoutSequence = 0
+    private var latestLayoutRequest: LayoutRequest?
+    /// Requests sent to Flutter and not answered yet, by id.
+    private var pendingLayoutRequests = [Int: LayoutRequest]()
+    /// Set once the engine is detached: no layout reply can arrive anymore.
+    private var layoutDetached = false
+    /// Nesting depth of wait(for:) on the main thread. Main thread only.
+    private var mainThreadWaitDepth = 0
     private var dynamic = false
     private var currentSize: CGSize?
     private var forceCustomPrintPaper = false
@@ -105,11 +146,80 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
         }
     }
 
-    private func beginLayoutRequest() -> LayoutRequest {
+    /// Returns the request to wait on for this layout, and whether it is new
+    /// and must be sent to Flutter, or nil once the engine is detached. UIKit
+    /// asks for the page count again for changes that keep the same layout
+    /// (e.g. scaling); those reuse the latest request instead of regenerating
+    /// the same document.
+    private func layoutRequest(for params: LayoutParams) -> (request: LayoutRequest, isNew: Bool)? {
         layoutLock.lock()
         defer { layoutLock.unlock() }
+        if layoutDetached {
+            return nil
+        }
+        if let latest = latestLayoutRequest, latest.params == params, !latest.completed || latest.succeeded {
+            return (latest, false)
+        }
         layoutSequence += 1
-        return LayoutRequest(id: layoutSequence)
+        let request = LayoutRequest(id: layoutSequence, params: params)
+        latestLayoutRequest = request
+        pendingLayoutRequests[request.id] = request
+        return (request, true)
+    }
+
+    private func wait(for request: LayoutRequest) {
+        guard Thread.isMainThread else {
+            request.wait()
+            return
+        }
+
+        // After a paper or scaling change UIKit asks on the main thread, from
+        // inside its event handling. Dart and the reply both run on the main
+        // thread, so blocking would deadlock, and running the default mode would
+        // let UIKit dispatch the next touch re-entrantly: repeated taps then nest
+        // sendEvent: until UIKit aborts. Like FlutterKeyboardManager, run only
+        // Flutter's message loop until the reply stops it (see finish(_:succeeded:)).
+        // The main dispatch queue is not drained in that mode, so onLayout must
+        // not await a plugin that handles its method calls on the main queue.
+        mainThreadWaitDepth += 1
+        defer { mainThreadWaitDepth -= 1 }
+        while !request.completed {
+            // Stopped when any layout reply arrives; loop until it is ours.
+            let result = CFRunLoopRunInMode(PrintJob.flutterRunLoopMode, Date.distantFuture.timeIntervalSinceNow, false)
+            if result == .finished {
+                // Nothing is registered in Flutter's mode (Flutter no longer uses
+                // it), so this wait would never end.
+                break
+            }
+        }
+    }
+
+    /// Completes a request with its reply, which Flutter delivers on the main
+    /// thread. When the main thread is waiting in wait(for:), the reply runs
+    /// inside that run loop, so stopping the current run loop ends the wait.
+    private func finish(_ request: LayoutRequest?, succeeded: Bool) {
+        assert(Thread.isMainThread)
+        if let request {
+            layoutLock.lock()
+            pendingLayoutRequests[request.id] = nil
+            layoutLock.unlock()
+            request.complete(succeeded: succeeded)
+        }
+        if mainThreadWaitDepth > 0 {
+            CFRunLoopStop(CFRunLoopGetCurrent())
+        }
+    }
+
+    /// Releases the callers waiting for layout replies once the engine is
+    /// detached: those replies will never arrive, and no new request is sent.
+    func cancelPendingLayouts() {
+        layoutLock.lock()
+        layoutDetached = true
+        let requests = Array(pendingLayoutRequests.values)
+        layoutLock.unlock()
+        for request in requests {
+            finish(request, succeeded: false)
+        }
     }
 
     /// A slow reply for a paper size the user has already left must not
@@ -126,7 +236,7 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
             if isLatest(request) {
                 pdfDocument = nil
             }
-            request?.complete()
+            finish(request, succeeded: false)
         } else {
             pdfDocument = nil
             printing.onCompleted(printJob: self, completed: false, error: error as NSString?)
@@ -144,11 +254,12 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
 
     func setDocument(_ data: Data?, for request: LayoutRequest? = nil) {
         if dynamic {
+            let document = PrintJob.loadDocument(data)
             if isLatest(request) {
-                pdfDocument = PrintJob.loadDocument(data)
+                pdfDocument = document
             }
-            // Unblock the caller waiting in numberOfPages
-            request?.complete()
+            // Unblock the callers waiting in numberOfPages
+            finish(request, succeeded: document != nil)
             return
         }
 
@@ -204,10 +315,7 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
 
     override public var numberOfPages: Int {
         if dynamic {
-            let request = beginLayoutRequest()
-            printing.onLayout(
-                printJob: self,
-                request: request,
+            let params = LayoutParams(
                 width: paperRect.size.width,
                 height: paperRect.size.height,
                 marginLeft: printableRect.origin.x,
@@ -215,18 +323,20 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
                 marginRight: paperRect.size.width - (printableRect.origin.x + printableRect.size.width),
                 marginBottom: paperRect.size.height - (printableRect.origin.y + printableRect.size.height)
             )
-
-            if Thread.isMainThread {
-                // UIKit calls this on the main thread after a paper size
-                // change. The document arrives as a method-channel reply on
-                // the main thread, so blocking here would deadlock: keep the
-                // run loop turning until the reply is in.
-                let deadline = Date(timeIntervalSinceNow: 30)
-                while !request.completed, Date() < deadline {
-                    RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+            if let (request, isNew) = layoutRequest(for: params) {
+                if isNew {
+                    printing.onLayout(
+                        printJob: self,
+                        request: request,
+                        width: params.width,
+                        height: params.height,
+                        marginLeft: params.marginLeft,
+                        marginTop: params.marginTop,
+                        marginRight: params.marginRight,
+                        marginBottom: params.marginBottom
+                    )
                 }
-            } else {
-                request.semaphore.wait()
+                wait(for: request)
             }
         }
 
