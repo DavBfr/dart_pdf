@@ -34,6 +34,14 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
         let channel = FlutterMethodChannel(name: "net.nfet.printing", binaryMessenger: registrar.messenger())
         let instance = PrintingPlugin(channel)
         registrar.addMethodCallDelegate(instance, channel: channel)
+        // Publishing is what makes the engine call detachFromEngine(for:).
+        registrar.publish(instance)
+    }
+
+    public func detachFromEngine(for _: FlutterPluginRegistrar) {
+        for job in jobs.values {
+            job.cancelPendingLayouts()
+        }
     }
 
     /// Flutter method handlers
@@ -152,7 +160,7 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
     /// before, but the exported symbols get stripped from statically linked apps
     /// in App Store distribution builds, silently breaking the lookup and leaving
     /// the print preview waiting forever.
-    public func onLayout(printJob: PrintJob, width: CGFloat, height: CGFloat, marginLeft: CGFloat, marginTop: CGFloat, marginRight: CGFloat, marginBottom: CGFloat) {
+    public func onLayout(printJob: PrintJob, request: PrintJob.LayoutRequest? = nil, width: CGFloat, height: CGFloat, marginLeft: CGFloat, marginTop: CGFloat, marginRight: CGFloat, marginBottom: CGFloat) {
         let arg = [
             "width": width,
             "height": height,
@@ -163,16 +171,28 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "job": printJob.index,
         ] as [String: Any]
 
-        DispatchQueue.main.async {
+        let send = {
             self.channel.invokeMethod("onLayout", arguments: arg) { result in
                 if let data = result as? FlutterStandardTypedData {
-                    printJob.setDocument(data.data)
+                    printJob.setDocument(data.data, for: request)
                 } else if let error = result as? FlutterError {
-                    printJob.cancelJob(error.message)
+                    printJob.cancelJob(error.message, for: request)
                 } else {
-                    printJob.cancelJob(nil)
+                    printJob.cancelJob(nil, for: request)
                 }
             }
+        }
+
+        // The main thread may be waiting in numberOfPages for this very request,
+        // running only Flutter's run loop mode, where the main dispatch queue is
+        // not drained. Schedule the send in that mode as well.
+        if Thread.isMainThread {
+            send()
+        } else {
+            let mainLoop = CFRunLoopGetMain()
+            let modes = [CFRunLoopMode.commonModes.rawValue, PrintJob.flutterRunLoopMode.rawValue] as CFArray
+            CFRunLoopPerformBlock(mainLoop, modes, send)
+            CFRunLoopWakeUp(mainLoop)
         }
     }
 

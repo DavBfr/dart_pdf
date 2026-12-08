@@ -85,9 +85,9 @@ mixin PdfPreviewRaster on State<PdfPreviewCustom> {
         }
         dpi =
             (min(mq.size.width - 16, widget.maxPageWidth ?? double.infinity)) *
-            dpr /
-            pageFormat.width *
-            PdfPageFormat.inch;
+                dpr /
+                pageFormat.width *
+                PdfPageFormat.inch;
       }
 
       _raster();
@@ -177,21 +177,16 @@ mixin PdfPreviewRaster on State<PdfPreviewCustom> {
           return;
         }
 
+        final pdfPreviewPageData = PdfPreviewPageData(
+          image: MemoryImage(png),
+          width: page.width,
+          height: page.height,
+        );
         if (pages.length <= pageNum) {
-          pages.add(
-            PdfPreviewPageData(
-              image: MemoryImage(png),
-              width: page.width,
-              height: page.height,
-            ),
-          );
+          pages.add(pdfPreviewPageData);
         } else {
           pages[pageNum].image.evict();
-          pages[pageNum] = PdfPreviewPageData(
-            image: MemoryImage(png),
-            width: page.width,
-            height: page.height,
-          );
+          pages[pageNum] = pdfPreviewPageData;
         }
 
         if (mounted) {
@@ -205,7 +200,9 @@ mixin PdfPreviewRaster on State<PdfPreviewCustom> {
         for (var index = pageNum; index < pages.length; index++) {
           pages[index].image.evict();
         }
-        pages.removeRange(pageNum, pages.length);
+        if (pageNum >= 0 && pageNum <= pages.length) {
+          pages.removeRange(pageNum, pages.length);
+        }
       }
       if (mounted) {
         setState(() {});
