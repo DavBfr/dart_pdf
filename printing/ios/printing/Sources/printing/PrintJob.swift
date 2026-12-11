@@ -70,11 +70,60 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
         // release the document (and the page it owns) while we draw.
         let document = pdfDocument
         let page = document?.page(at: pageIndex + 1)
+        // A finished document (dynamicLayout: false) is fitted to the paper
+        // instead of drawn at its own size from the top-left corner.
+        if !dynamic, let ctx, let page {
+            drawFitted(page, in: ctx)
+            return
+        }
         ctx?.scaleBy(x: 1.0, y: -1.0)
         ctx?.translateBy(x: 0.0, y: -paperRect.size.height)
         if page != nil {
             ctx?.drawPDFPage(page!)
         }
+    }
+
+    // The page as it shows, its /Rotate applied.
+    static func shownSize(of page: CGPDFPage) -> CGSize {
+        let box = page.getBoxRect(.cropBox)
+        let quarterTurns = ((Int(page.rotationAngle) / 90) % 4 + 4) % 4
+        return quarterTurns % 2 == 0
+            ? box.size
+            : CGSize(width: box.height, height: box.width)
+    }
+
+    // Draws [page] centred in the printable area. A page larger than the
+    // area is shrunk to fit, a smaller one keeps its size, and a page whose
+    // orientation differs from the paper's is turned a quarter
+    // counter-clockwise, its top to the paper's left, as Preview's Auto
+    // Rotate does.
+    private func drawFitted(_ page: CGPDFPage, in ctx: CGContext) {
+        let target = printableRect
+        let shown = PrintJob.shownSize(of: page)
+        let turn = shown.width != shown.height &&
+            (shown.width > shown.height) != (target.width > target.height)
+        let footprint = turn
+            ? CGSize(width: shown.height, height: shown.width)
+            : shown
+        let scale = min(
+            1.0,
+            target.width / footprint.width,
+            target.height / footprint.height
+        )
+        let box = page.getBoxRect(.cropBox)
+        ctx.saveGState()
+        ctx.translateBy(x: target.midX, y: target.midY)
+        // From here on y grows upwards, as in the PDF.
+        ctx.scaleBy(x: scale, y: -scale)
+        if turn {
+            ctx.rotate(by: .pi / 2)
+        }
+        // /Rotate turns the page clockwise.
+        ctx.rotate(by: -CGFloat(page.rotationAngle) * .pi / 180)
+        ctx.translateBy(x: -box.midX, y: -box.midY)
+        ctx.clip(to: box)
+        ctx.drawPDFPage(page)
+        ctx.restoreGState()
     }
 
     func cancelJob(_ error: String?) {
@@ -104,6 +153,13 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
         if pdfDocument == nil {
             printing.onCompleted(printJob: self, completed: false, error: "Unable to load the PDF document")
             return
+        }
+
+        // The paper turns with the first page, so a wide document prints
+        // landscape; drawFitted turns the pages that differ.
+        if let first = pdfDocument?.page(at: 1) {
+            let shown = PrintJob.shownSize(of: first)
+            orientation = shown.width > shown.height ? .landscape : .portrait
         }
 
         DispatchQueue.main.async { [self] in
