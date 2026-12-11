@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.15.2
+
+- Fix iOS printing of a finished document (`dynamicLayout: false`) whose pages are larger than the paper: each page is now centred in the printable area and shrunk to fit instead of drawn at its own size from the top-left corner, a page whose orientation differs from the paper's is turned a quarter, and the paper takes the first page's orientation
+
 ## 5.15.1
 
 - Fix iOS use-after-free crash in `CGPDFDocumentGetNumberOfPages`: UIKit reads the PDF document from a background page-count thread while dynamic layout replaces it on the main thread; document access is now lock-guarded
