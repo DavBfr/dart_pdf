@@ -803,6 +803,28 @@ void main() {
     test('toHex RGB', () {
       expect(PdfColor.fromHex('#12345678').toHex(), '#12345678');
     });
+
+    test('toCmyk when blue is the dominant component', () {
+      // red > green but blue is the largest component. The black (key)
+      // component must be derived from max(r, g, b) == blue.
+      const color = PdfColor(0.5, 0.2, 0.8);
+      final cmyk = color.toCmyk();
+
+      expect(cmyk.black, closeTo(1.0 - 0.8, 1e-9));
+      expect(cmyk.cyan, closeTo((0.8 - 0.5) / 0.8, 1e-9));
+      expect(cmyk.magenta, closeTo((0.8 - 0.2) / 0.8, 1e-9));
+      expect(cmyk.yellow, closeTo(0.0, 1e-9));
+
+      // All CMYK components are ratios and must stay within [0, 1].
+      for (final component in [
+        cmyk.cyan,
+        cmyk.magenta,
+        cmyk.yellow,
+        cmyk.black,
+      ]) {
+        expect(component, inInclusiveRange(0.0, 1.0));
+      }
+    });
   });
 
   tearDownAll(() async {
