@@ -644,8 +644,9 @@ class PdfGraphics {
   /// Draws [spans] as one text object, so a viewer extracting text sees them
   /// as one run in stream order. Each span sets its font, size and rise; [x]
   /// and [y] place the first span and each span's [PdfTextSpan.x] is relative
-  /// to them. A rise is written only when it changes and is reset at the end,
-  /// as later text may not set its own.
+  /// to them. Text state outlives a text object, so the spans start from zero
+  /// character and word spacing and 100% scale, and the rise and rendering
+  /// mode are reset at the end.
   void drawTextSpans(
     List<PdfTextSpan> spans,
     double x,
@@ -657,19 +658,22 @@ class PdfGraphics {
     }
     _buf.putString('BT ');
     PdfNumList([x, y]).output(_page, _buf);
-    _buf.putString(' Td ');
+    _buf.putString(' Td 0 Tc 0 Tw 100 Tz ${mode.index} Tr ');
+    PdfFont? font;
+    double? size;
+    double? rise;
     var cursor = 0.0;
-    var rise = 0.0;
-    var first = true;
     for (final span in spans) {
-      setFont(
-        span.font,
-        span.size,
-        rise: span.rise != rise ? span.rise : null,
-        mode: first ? mode : PdfTextRenderingMode.fill,
-      );
-      rise = span.rise;
-      first = false;
+      if (!identical(span.font, font) || span.size != size) {
+        setFont(span.font, span.size);
+        font = span.font;
+        size = span.size;
+      }
+      if (span.rise != rise) {
+        PdfNum(span.rise).output(_page, _buf);
+        _buf.putString(' Ts ');
+        rise = span.rise;
+      }
       if (span.x != cursor) {
         // Td moves from the start of the previous span, not from the pen.
         PdfNumList([span.x - cursor, 0]).output(_page, _buf);
@@ -682,6 +686,9 @@ class PdfGraphics {
     }
     if (rise != 0) {
       _buf.putString('0 Ts ');
+    }
+    if (mode != PdfTextRenderingMode.fill) {
+      _buf.putString('0 Tr ');
     }
     _buf.putString('ET ');
     _page.altered = true;
