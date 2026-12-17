@@ -49,6 +49,12 @@ mixin Printing {
   /// Use value `true` to use [format] as custom paper size, when the printer
   /// driver will not allows the user to use papers which are actually supported by the printer.
   /// (Supported platforms: iOS)
+  ///
+  /// On iOS, when [dynamicLayout] is true, the print dialog waits on the main
+  /// thread for [onLayout] after the user changes the paper size. [onLayout]
+  /// must not await a plugin that handles its method calls on the main thread
+  /// there, or the dialog stops responding: load such data before calling
+  /// [layoutPdf].
   static Future<bool> layoutPdf({
     required LayoutCallback onLayout,
     String name = 'Document',
