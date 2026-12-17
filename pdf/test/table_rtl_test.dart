@@ -148,6 +148,15 @@ void main() {
     expect(firstRow.first, 'Acrobat 1');
   });
 
+  test('without a direction, cells keep inheriting the ambient Directionality', () {
+    final table = TableHelper.fromTextArray(headers: _headers, data: _data);
+
+    final headerCell = table.children[0].children.first as Container;
+    expect((headerCell.child! as Text).textDirection, isNull);
+    final cell = table.children[1].children.first as Container;
+    expect((cell.child! as Text).textDirection, isNull);
+  });
+
   test('Table.fromTextArray forwards the table direction', () {
     // ignore: deprecated_member_use_from_same_package
     final table = Table.fromTextArray(
