@@ -24,6 +24,7 @@ import 'callback.dart';
 import 'interface.dart';
 import 'output_type.dart';
 import 'printer.dart';
+import 'printer_paper.dart';
 import 'printing_info.dart';
 import 'raster.dart';
 
@@ -78,6 +79,7 @@ mixin Printing {
         outputType,
         forceCustomPrintPaper,
         windowsModernDialog,
+        null,
       );
     }
     return PrintingPlatform.instance.layoutPdfForWindow(
@@ -90,6 +92,7 @@ mixin Printing {
       outputType,
       forceCustomPrintPaper,
       windowsModernDialog,
+      null,
       windowHandle: windowHandle,
       viewId: viewId,
     );
@@ -101,6 +104,19 @@ mixin Printing {
   /// find at runtime if this feature is available or not.
   static Future<List<Printer>> listPrinters() {
     return PrintingPlatform.instance.listPrinters();
+  }
+
+  /// Enumerate the paper sizes the driver of [printer] supports.
+  ///
+  /// Pass one of them to [directPrintPdf] to print on that paper. The list is
+  /// empty when the printer is not available. Asking the driver can take a
+  /// while, for example for a network printer.
+  ///
+  /// This is not supported on all platforms. Check
+  /// [PrintingInfo.canListPaperSizes] of [info] to find at runtime if this
+  /// feature is available or not. (Supported platforms: Windows)
+  static Future<List<PrinterPaper>> listPaperSizes(Printer printer) {
+    return PrintingPlatform.instance.listPaperSizes(printer);
   }
 
   /// Opens the native printer picker interface, and returns the URL of the
@@ -180,6 +196,17 @@ mixin Printing {
   /// Use value `true` to use [format] as custom paper size, when the printer
   /// driver will not allows the user to use papers which are actually supported by the printer.
   /// (Supported platforms: iOS)
+  ///
+  /// Set [paper] to one of the papers returned by [listPaperSizes] for
+  /// [printer] to print on that paper. The other settings of the printer
+  /// driver, such as borderless printing, are kept as they are configured for
+  /// the printer, regardless of [usePrinterSettings]. The page orientation
+  /// follows [format]. (Supported platforms: Windows)
+  ///
+  /// Without [paper] and with [usePrinterSettings] set to false, the paper of
+  /// the printer that has the size of [format] is used. When several papers
+  /// have that size, such as a paper with and without border, the first one
+  /// is used; set [paper] to choose. (Supported platforms: Windows)
   static FutureOr<bool> directPrintPdf({
     required Printer printer,
     required LayoutCallback onLayout,
@@ -192,6 +219,7 @@ mixin Printing {
     bool windowsModernDialog = false,
     int? windowHandle,
     int? viewId,
+    PrinterPaper? paper,
   }) {
     if (windowHandle == null && viewId == null) {
       return PrintingPlatform.instance.layoutPdf(
@@ -204,6 +232,7 @@ mixin Printing {
         outputType,
         forceCustomPrintPaper,
         windowsModernDialog,
+        paper,
       );
     }
     return PrintingPlatform.instance.layoutPdfForWindow(
@@ -216,6 +245,7 @@ mixin Printing {
       outputType,
       forceCustomPrintPaper,
       windowsModernDialog,
+      paper,
       windowHandle: windowHandle,
       viewId: viewId,
     );

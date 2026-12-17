@@ -33,6 +33,7 @@ import 'src/output_type.dart';
 import 'src/pdfjs.dart';
 import 'src/platform_js.dart' show supportsIframePrinting;
 import 'src/printer.dart';
+import 'src/printer_paper.dart';
 import 'src/printing_info.dart';
 import 'src/raster.dart';
 
@@ -129,6 +130,7 @@ class PrintingPlugin extends PrintingPlatform {
     OutputType outputType,
     bool forceCustomPrintPaper,
     bool windowsModernDialog,
+    PrinterPaper? paper,
   ) async {
     late Uint8List result;
     try {
