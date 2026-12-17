@@ -31,6 +31,7 @@ import 'src/interface.dart';
 import 'src/mutex.dart';
 import 'src/output_type.dart';
 import 'src/pdfjs.dart';
+import 'src/platform_js.dart' show supportsIframePrinting;
 import 'src/printer.dart';
 import 'src/printing_info.dart';
 import 'src/raster.dart';
@@ -160,16 +161,11 @@ class PrintingPlugin extends PrintingPlatform {
       return false;
     }
 
-    // UserAgent can contain both Chrome and Safari for Chrome browser.
-    // UserAgent contains only Safari for Safari browser.
     final userAgent = web.window.navigator.userAgent;
-    final isChrome = userAgent.contains('Chrome');
-    final isSafari = userAgent.contains('Safari') && !isChrome;
-    final isFirefox = userAgent.contains('Firefox');
-    final isMobile = userAgent.contains('Mobile');
-
-    // Chrome, Safari, and Firefox on a desktop computer
-    if ((isChrome || isSafari || isFirefox) && !isMobile) {
+    if (supportsIframePrinting(userAgent)) {
+      final isFirefox = userAgent.contains('Firefox');
+      final isSafari =
+          userAgent.contains('Safari') && !userAgent.contains('Chrome');
       final completer = Completer<bool>();
       final pdfFile = web.Blob(
         [result.toJS].toJS,
