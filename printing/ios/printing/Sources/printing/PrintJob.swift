@@ -237,8 +237,7 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
         return request.id == layoutSequence
     }
 
-
-    // The page as it shows, its /Rotate applied.
+    /// The page as it shows, its /Rotate applied.
     static func shownSize(of page: CGPDFPage) -> CGSize {
         let box = page.getBoxRect(.cropBox)
         let quarterTurns = ((Int(page.rotationAngle) / 90) % 4 + 4) % 4
@@ -247,11 +246,11 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
             : CGSize(width: box.height, height: box.width)
     }
 
-    // Draws [page] centred in the printable area. A page larger than the
-    // area is shrunk to fit, a smaller one keeps its size, and a page whose
-    // orientation differs from the paper's is turned a quarter
-    // counter-clockwise, its top to the paper's left, as Preview's Auto
-    // Rotate does.
+    /// Draws [page] centred in the printable area. A page larger than the
+    /// area is shrunk to fit, a smaller one keeps its size, and a page whose
+    /// orientation differs from the paper's is turned a quarter
+    /// counter-clockwise, its top to the paper's left, as Preview's Auto
+    /// Rotate does.
     private func drawFitted(_ page: CGPDFPage, in ctx: CGContext) {
         let target = printableRect
         let shown = PrintJob.shownSize(of: page)

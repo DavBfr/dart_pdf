@@ -142,7 +142,8 @@ void main() {
       expect(
         subset.readGlyph(i).data,
         equals(expected.data),
-        reason: 'subset glyph $i must be the glyph of U+'
+        reason:
+            'subset glyph $i must be the glyph of U+'
             '${chars[i].toRadixString(16).toUpperCase()}',
       );
     }

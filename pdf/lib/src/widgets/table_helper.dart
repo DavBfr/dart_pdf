@@ -102,8 +102,7 @@ mixin TableHelper {
     // shaping). In a RTL table the first logical column is laid out on the
     // right, so each row is reversed before being added to the table.
     final resolvedDirection =
-        tableDirection ??
-        (context == null ? null : Directionality.of(context));
+        tableDirection ?? (context == null ? null : Directionality.of(context));
     final textDirection = resolvedDirection ?? TextDirection.ltr;
     final isRtl = resolvedDirection == TextDirection.rtl;
 

@@ -24,10 +24,7 @@ import 'package:test/test.dart';
 Future<String> _render(pw.Widget child) async {
   final pdf = pw.Document(compress: false);
   pdf.addPage(
-    pw.Page(
-      pageFormat: PdfPageFormat.a5,
-      build: (pw.Context context) => child,
-    ),
+    pw.Page(pageFormat: PdfPageFormat.a5, build: (pw.Context context) => child),
   );
   return latin1.decode(await pdf.save());
 }
@@ -41,9 +38,7 @@ pw.Widget _box({PdfColor? color, pw.BoxBorder? border}) => pw.Container(
 void main() {
   group('BoxDecoration color alpha', () {
     test('is applied as the fill opacity of the graphic state', () async {
-      final content = await _render(
-        _box(color: const PdfColor(1, 0, 0, 0.5)),
-      );
+      final content = await _render(_box(color: const PdfColor(1, 0, 0, 0.5)));
       expect(content, contains('/ca 0.5'));
       expect(content, contains(' gs'));
     });
@@ -56,9 +51,7 @@ void main() {
     });
 
     test('a translucent color still paints its fill', () async {
-      final content = await _render(
-        _box(color: const PdfColor(0, 0, 1, 0.3)),
-      );
+      final content = await _render(_box(color: const PdfColor(0, 0, 1, 0.3)));
       expect(content, contains('0 0 1 rg'));
       expect(content, contains('f'));
       expect(content, contains('/ca 0.3'));

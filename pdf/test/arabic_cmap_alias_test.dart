@@ -29,8 +29,10 @@ void main() {
 
     test('Yeh does not reuse the Alef maksura isolated form', () {
       expect(bidi.basicToIsolatedMappings[0x064A], isNot(0xFEEF));
-      expect(bidi.basicToIsolatedMappings[0x0649],
-          isNot(bidi.basicToIsolatedMappings[0x064A]));
+      expect(
+        bidi.basicToIsolatedMappings[0x0649],
+        isNot(bidi.basicToIsolatedMappings[0x064A]),
+      );
     });
 
     test('existing mappings remain intact', () {
