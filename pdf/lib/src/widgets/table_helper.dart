@@ -96,13 +96,16 @@ mixin TableHelper {
     final rows = <TableRow>[];
 
     // Resolve the table direction once: an explicit [tableDirection] wins,
-    // otherwise the ambient [Directionality] is used (LTR when there is no
-    // context). In a RTL table the first logical column is laid out on the
+    // otherwise the ambient [Directionality] is used when a [context] is
+    // available. When neither is known the direction stays unset on the cells
+    // so they keep inheriting the ambient [Directionality] (e.g. for RTL text
+    // shaping). In a RTL table the first logical column is laid out on the
     // right, so each row is reversed before being added to the table.
-    final textDirection =
+    final resolvedDirection =
         tableDirection ??
-        (context == null ? TextDirection.ltr : Directionality.of(context));
-    final isRtl = textDirection == TextDirection.rtl;
+        (context == null ? null : Directionality.of(context));
+    final textDirection = resolvedDirection ?? TextDirection.ltr;
+    final isRtl = resolvedDirection == TextDirection.rtl;
 
     var rowNum = 0;
     if (headers != null) {
@@ -122,7 +125,7 @@ mixin TableHelper {
                         ? cell.toString()
                         : headerFormat(tableRow.length, cell),
                     style: headerStyle,
-                    textDirection: headerDirection ?? textDirection,
+                    textDirection: headerDirection ?? resolvedDirection,
                   ),
           ),
         );
@@ -161,7 +164,7 @@ mixin TableHelper {
                           : headerFormat(tableRow.length, cell),
                       style: headerStyle,
                       textAlign: textAlign,
-                      textDirection: headerDirection ?? textDirection,
+                      textDirection: headerDirection ?? resolvedDirection,
                     ),
             ),
           );
@@ -192,7 +195,7 @@ mixin TableHelper {
                               ) ??
                               (isOdd ? oddCellStyle : cellStyle),
                           textAlign: _textAlign(align.resolve(textDirection)),
-                          textDirection: textDirection,
+                          textDirection: resolvedDirection,
                         ),
             ),
           );
