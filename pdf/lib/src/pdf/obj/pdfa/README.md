@@ -28,12 +28,13 @@ PdfaColorProfile(
 PdfaAttachedFiles(
   pdf.document,
   [
-   PdfaAttachedFile(
-    name: 'factur-x.xml',
-    data: '<MyInvoiceXmlString></MyInvoiceXmlString>',
-    AFRelationship: '/Alternative',
-    subType: '/text/xml',
-   )
+    PdfaAttachedFile(
+      name: 'factur-x.xml',
+      data: '<MyInvoiceXmlString></MyInvoiceXmlString>',
+      afRelationship: '/Alternative',
+      subType: '/text/xml',
+      description: 'Factur-X XML invoice data',
+    ),
   ],
 );
 
