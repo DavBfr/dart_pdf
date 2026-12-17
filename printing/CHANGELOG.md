@@ -1,8 +1,15 @@
 # Changelog
 
-## 5.15.2
+## 5.16.0
 
-- Fix iOS printing of a finished document (`dynamicLayout: false`) whose pages are larger than the paper: each page is now centred in the printable area and shrunk to fit instead of drawn at its own size from the top-left corner, a page whose orientation differs from the paper's is turned a quarter, and the paper takes the first page's orientation
+- Fix PDF printing in Safari on iOS by printing in an iframe instead of opening a Blob URL in a new tab [mathis6787]
+- Fix the iOS `layoutPdf` print dialog freezing when the paper size is changed (#2036) [dpatel-jac]
+- Fit finished iOS documents (`dynamicLayout: false`) to the paper: centre and shrink pages larger than the printable area, rotate pages whose orientation differs from the paper's, and take the paper orientation from the first page [ftrippel]
+- Fix Android `convertHtml` hanging with a left margin, with margins wider than the page, and when its WebView is garbage collected during the conversion [rodrifelix99]
+- Fix iOS `Printing.raster` drawing a page displaced and clipped when its CropBox is not at the top right of its MediaBox (#1572) [MjnMixael]
+- Dispose the temporary image in `PdfRaster.toPng` [palmoni5]
+- Render the latest PDF preview request after a slow build [palmoni5]
+- Share one in-flight download in `PdfMemoryCache` [palmoni5]
 
 ## 5.15.1
 
