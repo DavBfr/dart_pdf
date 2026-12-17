@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.13.2
+
+- Fix RGB to CMYK conversion returning wrong (and sometimes out-of-range) components when the blue channel is the largest and red is greater than green
+
 ## 3.13.1
 
 - Add output-stream serialization for memory-bounded PDF generation.
