@@ -4,6 +4,7 @@
 
 - Fix unbounded constraint checks to test both width and height [palmoni5]
 - Dispose the captured `ui.Image` after reading its pixels [palmoni5]
+- Remove material dependency
 
 ## 1.0.4
 
