@@ -516,8 +516,8 @@ public class PrintingJob extends PrintDocumentAdapter {
 
                     new Handler(Looper.getMainLooper())
                             .post(()
-                                            -> printing.onPageRasterized(
-                                                    PrintingJob.this, pngBytes, width, height, true));
+                                            -> printing.onPageRasterized(PrintingJob.this, pngBytes,
+                                                    width, height, true));
                 }
 
                 renderer.close();

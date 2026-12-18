@@ -60,14 +60,16 @@ PDFiumFunctions* load_isolated_pdfium() {
   void* handle = dlmopen(LM_ID_NEWLM, path.c_str(), RTLD_NOW | RTLD_LOCAL);
   if (handle == nullptr) {
     const char* error = dlerror();
-    throw std::runtime_error(std::string("Cannot load private printing PDFium: ") +
-                             (error != nullptr ? error : "unknown dlmopen error"));
+    throw std::runtime_error(
+        std::string("Cannot load private printing PDFium: ") +
+        (error != nullptr ? error : "unknown dlmopen error"));
   }
 
   auto api = std::make_unique<PDFiumFunctions>();
   try {
-#define RESOLVE(name, field)                                                    \
-    api->field = reinterpret_cast<decltype(api->field)>(required_symbol(handle, #name))
+#define RESOLVE(name, field) \
+  api->field =               \
+      reinterpret_cast<decltype(api->field)>(required_symbol(handle, #name))
     RESOLVE(FPDF_InitLibraryWithConfig, initialize);
     RESOLVE(FPDF_DestroyLibrary, destroy);
     RESOLVE(FPDF_LoadMemDocument64, load_document);

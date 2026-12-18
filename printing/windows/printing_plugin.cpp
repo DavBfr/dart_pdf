@@ -108,9 +108,9 @@ class PrintingPlugin : public flutter::Plugin {
                           : static_cast<int64_t>(std::get<int32_t>(value));
         owner = reinterpret_cast<HWND>(handle);
       }
-      auto res = job->printPdf(name, printer, width, height, usePrinterSettings,
-                               windowsModernDialog, owner, explicitOwner,
-                               paper);
+      auto res =
+          job->printPdf(name, printer, width, height, usePrinterSettings,
+                        windowsModernDialog, owner, explicitOwner, paper);
       if (!res) {
         delete job;
       }
@@ -175,7 +175,8 @@ class PrintingPlugin : public flutter::Plugin {
         auto pl = flutter::EncodableList{};
         for (const auto& paper : job->listPaperSizes(printer)) {
           pl.push_back(flutter::EncodableMap{
-              {flutter::EncodableValue("id"), flutter::EncodableValue(paper.id)},
+              {flutter::EncodableValue("id"),
+               flutter::EncodableValue(paper.id)},
               {flutter::EncodableValue("name"),
                flutter::EncodableValue(paper.name)},
               {flutter::EncodableValue("width"),

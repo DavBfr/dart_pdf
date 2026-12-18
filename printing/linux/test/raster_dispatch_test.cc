@@ -4,8 +4,11 @@ static bool fail_creation = false;
 static GThreadPool* returned_pool = nullptr;
 static int freed_pools = 0;
 
-static GThreadPool* test_pool_new(GFunc worker, gpointer data, int max_threads,
-                                  gboolean exclusive, GError** error) {
+static GThreadPool* test_pool_new(GFunc worker,
+                                  gpointer data,
+                                  int max_threads,
+                                  gboolean exclusive,
+                                  GError** error) {
   if (fail_creation) {
     g_set_error_literal(error, G_THREAD_ERROR, G_THREAD_ERROR_AGAIN,
                         "Worker unavailable");
@@ -15,9 +18,11 @@ static GThreadPool* test_pool_new(GFunc worker, gpointer data, int max_threads,
   return g_thread_pool_new(worker, data, max_threads, exclusive, error);
 }
 
-static void test_pool_free(GThreadPool* pool, gboolean immediate,
+static void test_pool_free(GThreadPool* pool,
+                           gboolean immediate,
                            gboolean wait) {
-  if (pool == returned_pool) freed_pools++;
+  if (pool == returned_pool)
+    freed_pools++;
   g_thread_pool_free(pool, immediate, wait);
 }
 

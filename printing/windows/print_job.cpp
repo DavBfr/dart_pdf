@@ -188,7 +188,8 @@ bool PrintJob::printPdf(const std::string& name,
   explicitOwnerWindow = explicitOwner;
   auto owner = explicitOwner ? requestedOwner : printing->getWindow();
   DWORD ownerProcess = 0;
-  if (explicitOwner) GetWindowThreadProcessId(owner, &ownerProcess);
+  if (explicitOwner)
+    GetWindowThreadProcessId(owner, &ownerProcess);
   if (explicitOwner && (!IsWindow(owner) || !IsWindowVisible(owner) ||
                         ownerProcess != GetCurrentProcessId())) {
     printing->onCompleted(this, false, "");
@@ -301,9 +302,9 @@ bool PrintJob::printPdf(const std::string& name,
         }
 
         auto error = std::string{};
-        dm = devModeForPaper(
-            printer, static_cast<short>(std::stoi(selected->id)),
-            isLandscapeOn(*selected, width, height), error);
+        dm = devModeForPaper(printer,
+                             static_cast<short>(std::stoi(selected->id)),
+                             isLandscapeOn(*selected, width, height), error);
         if (!dm) {
           printing->onCompleted(this, false, error);
           delete this;

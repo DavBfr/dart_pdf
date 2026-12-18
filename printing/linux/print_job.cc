@@ -277,7 +277,8 @@ bool print_job::write_job(const uint8_t data[], size_t size) {
     return false;
   }
 
-  const int fd = static_cast<int>(syscall(SYS_memfd_create, "printing", MFD_CLOEXEC));
+  const int fd =
+      static_cast<int>(syscall(SYS_memfd_create, "printing", MFD_CLOEXEC));
   if (fd < 0) {
     on_completed(this, false, "Unable to create PDF spool file");
     return false;
@@ -403,7 +404,8 @@ void print_job::raster_pdf(const uint8_t data[],
     const auto bWidth = static_cast<int>(pixelWidth);
     const auto bHeight = static_cast<int>(pixelHeight);
 
-    auto bitmap = printing_pdfium::functions().bitmap_create(bWidth, bHeight, 1);
+    auto bitmap =
+        printing_pdfium::functions().bitmap_create(bWidth, bHeight, 1);
     if (bitmap == nullptr) {
       printing_pdfium::functions().close_page(page);
       printing_pdfium::functions().close_document(doc);
@@ -411,12 +413,15 @@ void print_job::raster_pdf(const uint8_t data[],
       on_page_raster_end(this, "Unable to allocate raster bitmap");
       return;
     }
-    printing_pdfium::functions().bitmap_fill(bitmap, 0, 0, bWidth, bHeight, 0x00ffffff);
+    printing_pdfium::functions().bitmap_fill(bitmap, 0, 0, bWidth, bHeight,
+                                             0x00ffffff);
 
-    printing_pdfium::functions().bitmap_render(bitmap, page, 0, 0, bWidth, bHeight, 0,
-                          FPDF_ANNOT | FPDF_LCD_TEXT | FPDF_NO_NATIVETEXT);
+    printing_pdfium::functions().bitmap_render(
+        bitmap, page, 0, 0, bWidth, bHeight, 0,
+        FPDF_ANNOT | FPDF_LCD_TEXT | FPDF_NO_NATIVETEXT);
 
-    uint8_t* p = static_cast<uint8_t*>(printing_pdfium::functions().bitmap_buffer(bitmap));
+    uint8_t* p = static_cast<uint8_t*>(
+        printing_pdfium::functions().bitmap_buffer(bitmap));
     const int stride = printing_pdfium::functions().bitmap_stride(bitmap);
     // Check both the minimum RGBA row size and multiplication *before*
     // calculating the image length. The old int multiplication could overflow.
@@ -431,8 +436,7 @@ void print_job::raster_pdf(const uint8_t data[],
       on_page_raster_end(this, "Invalid PDFium raster buffer");
       return;
     }
-    const size_t l = static_cast<size_t>(bHeight) *
-                     static_cast<size_t>(stride);
+    const size_t l = static_cast<size_t>(bHeight) * static_cast<size_t>(stride);
 
     // BGRA to RGBA conversion
     for (auto y = 0; y < bHeight; y++) {

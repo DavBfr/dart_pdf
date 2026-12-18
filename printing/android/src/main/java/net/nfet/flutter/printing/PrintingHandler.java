@@ -197,7 +197,8 @@ public class PrintingHandler implements MethodChannel.MethodCallHandler {
 
     /// send pdf to raster data result to flutter
     @RequiresApi(api = Build.VERSION_CODES.KITKAT)
-    void onPageRasterized(PrintingJob printJob, byte[] imageData, int width, int height, boolean isPng) {
+    void onPageRasterized(
+            PrintingJob printJob, byte[] imageData, int width, int height, boolean isPng) {
         HashMap<String, Object> args = new HashMap<>();
         args.put("image", imageData);
         args.put("width", width);

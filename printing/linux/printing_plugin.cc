@@ -60,11 +60,12 @@ struct RasterTask {
 // One executing raster and at most one queued request. This bounds the number
 // of retained PDF documents without rejecting a large *single* document.
 static constexpr int kMaxOutstandingRasterRequests = 2;
-static bool reserve_raster_slot(const std::shared_ptr<std::atomic<int>>& counter) {
+static bool reserve_raster_slot(
+    const std::shared_ptr<std::atomic<int>>& counter) {
   int count = counter->load(std::memory_order_acquire);
   while (count < kMaxOutstandingRasterRequests) {
-    if (counter->compare_exchange_weak(
-            count, count + 1, std::memory_order_acq_rel)) {
+    if (counter->compare_exchange_weak(count, count + 1,
+                                       std::memory_order_acq_rel)) {
       return true;
     }
   }
@@ -84,10 +85,9 @@ static void raster_task_run(gpointer data, gpointer user_data) {
   (void)user_data;
   std::unique_ptr<RasterTask> task(static_cast<RasterTask*>(data));
   try {
-    task->job->raster_pdf(
-        task->document.data(), task->document.size(),
-        task->pages.empty() ? nullptr : task->pages.data(), task->pages.size(),
-        task->scale);
+    task->job->raster_pdf(task->document.data(), task->document.size(),
+                          task->pages.empty() ? nullptr : task->pages.data(),
+                          task->pages.size(), task->scale);
   } catch (const std::exception& error) {
     on_page_raster_end(task->job.get(), error.what());
   } catch (...) {
@@ -164,7 +164,8 @@ static void printing_plugin_handle_method_call(PrintingPlugin* self,
           fl_value_get_type(job_value) == FL_VALUE_TYPE_INT) {
         auto failed_job = std::make_unique<print_job>(
             self->channel, fl_value_get_int(job_value));
-        on_page_raster_end(failed_job.get(), "PDF document is empty or invalid");
+        on_page_raster_end(failed_job.get(),
+                           "PDF document is empty or invalid");
       }
       g_autoptr(FlValue) result = fl_value_new_bool(false);
       response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
@@ -175,12 +176,13 @@ static void printing_plugin_handle_method_call(PrintingPlugin* self,
     auto size = fl_value_get_length(doc_value);
     auto v_pages = fl_value_lookup_string(args, "pages");
     std::vector<int32_t> pages;
-    if (v_pages != nullptr && fl_value_get_type(v_pages) == FL_VALUE_TYPE_LIST) {
+    if (v_pages != nullptr &&
+        fl_value_get_type(v_pages) == FL_VALUE_TYPE_LIST) {
       const auto pages_count = fl_value_get_length(v_pages);
       pages.reserve(pages_count);
       for (size_t n = 0; n < pages_count; n++) {
-        pages.push_back(
-            static_cast<int32_t>(fl_value_get_int(fl_value_get_list_value(v_pages, n))));
+        pages.push_back(static_cast<int32_t>(
+            fl_value_get_int(fl_value_get_list_value(v_pages, n))));
       }
     }
     auto scale = fl_value_get_float(fl_value_lookup_string(args, "scale"));
@@ -243,8 +245,8 @@ static void printing_plugin_class_init(PrintingPluginClass* klass) {
 }
 
 static void printing_plugin_init(PrintingPlugin* self) {
-  self->raster_inflight =
-      new std::shared_ptr<std::atomic<int>>(std::make_shared<std::atomic<int>>(0));
+  self->raster_inflight = new std::shared_ptr<std::atomic<int>>(
+      std::make_shared<std::atomic<int>>(0));
 }
 
 static void method_call_cb(FlMethodChannel* channel,
@@ -305,8 +307,7 @@ void on_page_rasterized(print_job* job,
                         int width,
                         int height) {
   auto message = std::make_unique<RasterPageMessage>();
-  message->channel =
-      FL_METHOD_CHANNEL(g_object_ref(job->get_channel()));
+  message->channel = FL_METHOD_CHANNEL(g_object_ref(job->get_channel()));
   message->job = job->get_id();
   message->image.assign(data, data + size);
   message->width = width;
@@ -327,7 +328,8 @@ static gboolean deliver_raster_end(gpointer data) {
   g_autoptr(FlValue) map = fl_value_new_map();
   fl_value_set_string(map, "job", fl_value_new_int(message->job));
   if (message->has_error) {
-    fl_value_set_string(map, "error", fl_value_new_string(message->error.c_str()));
+    fl_value_set_string(map, "error",
+                        fl_value_new_string(message->error.c_str()));
   }
   fl_method_channel_invoke_method(message->channel, "onPageRasterEnd", map,
                                   nullptr, nullptr, nullptr);
@@ -342,8 +344,7 @@ static void destroy_raster_end(gpointer data) {
 
 void on_page_raster_end(print_job* job, const char* error) {
   auto message = std::make_unique<RasterEndMessage>();
-  message->channel =
-      FL_METHOD_CHANNEL(g_object_ref(job->get_channel()));
+  message->channel = FL_METHOD_CHANNEL(g_object_ref(job->get_channel()));
   message->job = job->get_id();
   message->has_error = error != nullptr;
   if (error != nullptr) {
@@ -362,7 +363,8 @@ static void on_layout_response_cb(GObject* object,
   g_autoptr(FlMethodResponse) response =
       fl_method_channel_invoke_method_finish(channel, result, &error);
   if (!response) {
-    job->cancel_job(error != nullptr ? error->message : "Layout callback failed");
+    job->cancel_job(error != nullptr ? error->message
+                                     : "Layout callback failed");
     delete job;
     return;
   }

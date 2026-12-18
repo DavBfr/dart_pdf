@@ -16,7 +16,8 @@ inline GThreadPool* create_pool(GFunc worker, GError** error) {
   return pool;
 }
 
-inline void post_message(GSourceFunc callback, gpointer data,
+inline void post_message(GSourceFunc callback,
+                         gpointer data,
                          GDestroyNotify destroy) {
   // invoke_full can run inline on a worker when the default context is free.
   g_idle_add_full(G_PRIORITY_DEFAULT, callback, data, destroy);

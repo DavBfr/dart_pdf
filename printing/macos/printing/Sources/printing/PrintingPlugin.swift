@@ -47,13 +47,17 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             let engine = (registrar.view?.window?.contentViewController as? FlutterViewController)?.engine
             return NSApp.windows.first { window in
                 guard window.isVisible,
-                    let controller = window.contentViewController as? FlutterViewController,
-                    let engine = engine else { return false }
+                      let controller = window.contentViewController as? FlutterViewController,
+                      let engine = engine else { return false }
                 return controller.engine === engine && controller.viewIdentifier == viewId
             }
         }
-        if let keyWindow = NSApp.keyWindow, keyWindow.isVisible { return keyWindow }
-        if let mainWindow = NSApp.mainWindow, mainWindow.isVisible { return mainWindow }
+        if let keyWindow = NSApp.keyWindow, keyWindow.isVisible {
+            return keyWindow
+        }
+        if let mainWindow = NSApp.mainWindow, mainWindow.isVisible {
+            return mainWindow
+        }
         return registrar.view?.window
     }
 
