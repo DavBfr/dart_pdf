@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.0.0
+
+- Migrate to the `material_ui` package from the deprecated `flutter/material.dart` [xclud]
+- Require Flutter 3.47.0 and Dart 3.13.0, as required by `material_ui`
+
 ## 5.16.0
 
 - Fix PDF printing in Safari on iOS by printing in an iframe instead of opening a Blob URL in a new tab [mathis6787]
