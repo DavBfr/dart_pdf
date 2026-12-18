@@ -83,9 +83,8 @@ class PdfPreviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scrollbarTrack =
-        Theme.of(
-          context,
-        ).scrollbarTheme.thickness?.resolve({WidgetState.hovered}) ??
+        Theme.of(context).scrollbarTheme.thickness
+            ?.resolve({WidgetState.hovered}) ??
         12;
 
     return Container(

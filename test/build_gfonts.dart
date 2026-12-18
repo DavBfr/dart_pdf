@@ -92,12 +92,9 @@ Iterable<FontDesc> getFonts(Map m) sync* {
   }
 
   for (final entry in <String, String>{
-    'CupertinoIcons':
-        'https://rawcdn.githack.com/flutter/packages/ae209b1a361f6f46682f71a7fbf94dbe112553c9/third_party/packages/cupertino_icons/assets/CupertinoIcons.ttf',
-    'MaterialIcons':
-        'https://fonts.gstatic.com/s/materialicons/v98/flUhRq6tzZclQEJ-Vdg-IuiaDsNZ.ttf',
-    'NotoColorEmoji':
-        'https://rawcdn.githack.com/googlefonts/noto-emoji/9a5261d871451f9b5183c93483cbd68ed916b1e9/fonts/NotoColorEmoji.ttf',
+    'CupertinoIcons': 'https://rawcdn.githack.com/flutter/packages/ae209b1a361f6f46682f71a7fbf94dbe112553c9/third_party/packages/cupertino_icons/assets/CupertinoIcons.ttf',
+    'MaterialIcons': 'https://fonts.gstatic.com/s/materialicons/v98/flUhRq6tzZclQEJ-Vdg-IuiaDsNZ.ttf',
+    'NotoColorEmoji': 'https://rawcdn.githack.com/googlefonts/noto-emoji/9a5261d871451f9b5183c93483cbd68ed916b1e9/fonts/NotoColorEmoji.ttf',
   }.entries) {
     yield FontDesc(
       key: entry.key,
@@ -113,8 +110,7 @@ void main(List<String> args) async {
     'key',
     abbr: 'k',
     mandatory: true,
-    help:
-        'Google API key, can be generated here: https://console.cloud.google.com/apis/credentials',
+    help: 'Google API key, can be generated here: https://console.cloud.google.com/apis/credentials',
   );
   final ArgResults results;
   try {

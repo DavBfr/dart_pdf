@@ -56,9 +56,8 @@ Future<Uint8List> generateResume(PdfPageFormat format, CustomData data) async {
                         pw.Text(
                           'Parnella Charlesbois',
                           textScaleFactor: 2,
-                          style: pw.Theme.of(context).defaultTextStyle.copyWith(
-                            fontWeight: pw.FontWeight.bold,
-                          ),
+                          style: pw.Theme.of(context).defaultTextStyle
+                              .copyWith(fontWeight: pw.FontWeight.bold),
                         ),
                         pw.Padding(padding: const pw.EdgeInsets.only(top: 10)),
                         pw.Text(
@@ -243,9 +242,8 @@ class _Block extends pw.StatelessWidget {
             ),
             pw.Text(
               title,
-              style: pw.Theme.of(
-                context,
-              ).defaultTextStyle.copyWith(fontWeight: pw.FontWeight.bold),
+              style: pw.Theme.of(context).defaultTextStyle
+                  .copyWith(fontWeight: pw.FontWeight.bold),
             ),
             pw.Spacer(),
             if (icon != null) pw.Icon(icon!, color: lightGreen, size: 18),

@@ -134,9 +134,9 @@ Future<List<_VpsPlan>> _fetchPlans() async {
   final groups = json.decode(response) as List<dynamic>;
 
   // Find the "Linux VPS" group and parse all plans
-  final linuxGroup =
-      groups.firstWhere((g) => g['group_name'] == 'Linux VPS')
-          as Map<String, dynamic>;
+  final linuxGroup = groups.firstWhere(
+    (g) => g['group_name'] == 'Linux VPS',
+  ) as Map<String, dynamic>;
   final allPlans = (linuxGroup['products'] as List<dynamic>)
       .map((p) => _VpsPlan.fromJson(p as Map<String, dynamic>))
       .toList();

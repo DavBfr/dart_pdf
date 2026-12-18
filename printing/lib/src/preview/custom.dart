@@ -28,8 +28,10 @@ import 'raster.dart';
 
 /// Custom widget builder that's used for custom
 /// rasterized pdf pages rendering
-typedef CustomPdfPagesBuilder =
-    Widget Function(BuildContext context, List<PdfPreviewPageData> pages);
+typedef CustomPdfPagesBuilder = Widget Function(
+  BuildContext context,
+  List<PdfPreviewPageData> pages,
+);
 
 /// Flutter widget that uses the rasterized pdf pages to display a document.
 class PdfPreviewCustom extends StatefulWidget {
