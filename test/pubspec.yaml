@@ -6,8 +6,8 @@ issue_tracker: https://github.com/DavBfr/dart_pdf/issues
 version: 1.0.0
 
 environment:
-  sdk: ">=2.18.0 <4.0.0"
-  flutter: ">=3.7.0"
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
 
 dependencies:
   args:
