@@ -150,6 +150,7 @@ To print directly on a paper the printer driver supports, such as a borderless p
 
 ```dart
 if ((await Printing.info()).canListPaperSizes) {
+  final printer = (await Printing.listPrinters()).first;
   final papers = await Printing.listPaperSizes(printer);
   final paper = papers.firstWhere((paper) => paper.name.contains('Borderless'));
   await Printing.directPrintPdf(
