@@ -20,6 +20,9 @@
 - Iterate `Flex` children by index instead of allocating a sublist [Michael Ryan]
 - Make `BoxConstraints.enforce` allocation-free and inline its clamp [Michael Ryan]
 - Cache the page index in `Context`, preprocess font fallback in linear time, avoid the full-size staging copy for raw RGB images, index Unicode-to-CID lookups and subset compound glyphs in linear time [palmoni5]
+- Speed up content-stream serialization: remove the per-number and per-buffer overhead while keeping the output byte-identical [Nevenit]
+- Fix `PdfaAttachedFiles` compliance with PDF/A-3B and ISO 32000-1: use the UTF-8 byte length for `/Params /Size`, write `/Params /ModDate` in UTC, add `/UF` to the `/EF` dictionary, and add optional `description` (`/Desc`) and `modDate` parameters [pldelattre]
+- Add `PdfGraphics.drawTextSpans` to draw spans with several fonts, sizes and rises in one text object, so text extractors keep the line together [palmoni5]
 
 ## 3.13.1
 
