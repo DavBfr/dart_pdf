@@ -24,12 +24,11 @@ import '../../printing.dart';
 import 'controller.dart';
 
 /// Base Action callback
-typedef OnPdfPreviewActionPressed =
-    void Function(
-      BuildContext context,
-      LayoutCallback build,
-      PdfPageFormat pageFormat,
-    );
+typedef OnPdfPreviewActionPressed = void Function(
+  BuildContext context,
+  LayoutCallback build,
+  PdfPageFormat pageFormat,
+);
 
 mixin PdfPreviewActionBounds {
   final childKey = GlobalKey();
