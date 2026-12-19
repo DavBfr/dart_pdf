@@ -230,6 +230,31 @@ void main() {
         ),
       );
     });
+
+    // https://github.com/DavBfr/dart_pdf/issues/1597
+    test('BarChart with a single value on an axis', () async {
+      final document = Document(compress: false);
+      document.addPage(
+        Page(
+          build: (Context context) => Chart(
+            grid: CartesianGrid(
+              xAxis: FixedAxis.fromStrings(<String>['Phone'], ticks: true),
+              yAxis: FixedAxis<int>(<int>[100, 100], divisions: true),
+            ),
+            datasets: <Dataset>[
+              BarDataSet(data: const <PointChartValue>[PointChartValue(0, 95)]),
+            ],
+          ),
+        ),
+      );
+      await document.save();
+
+      final content = document.document.pdfPageList.pages.single.contents
+          .whereType<PdfObjectStream>()
+          .map((stream) => latin1.decode(stream.buf.output()))
+          .join(' ');
+      expect(content, isNot(contains('NaN')));
+    });
   });
 
   test('Standard PieChart', () {
