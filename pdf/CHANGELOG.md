@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.14.1
+
+- Fix a chart axis with a single value (or only equal values) writing NaN coordinates: the points are placed in the middle of the axis (#1597) [hanming5]
+
 ## 3.14.0
 
 - Fix RGB to CMYK conversion returning wrong (and sometimes out-of-range) components when the blue channel is the largest and red is greater than green [amalsaidov]

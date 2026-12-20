@@ -200,20 +200,26 @@ class FixedAxis<T extends num> extends GridAxis {
     final offset = transfer(values.first);
     final total = transfer(values.last) - offset;
     final start = crossAxisPosition + _marginStart;
+    final double origin;
+    final double length;
     switch (direction) {
       case Axis.horizontal:
-        return box!.left +
-            start +
-            (box!.width - start - _marginEnd) *
-                (transfer(input!) - offset) /
-                total;
+        origin = box!.left + start;
+        length = box!.width - start - _marginEnd;
+        break;
       case Axis.vertical:
-        return box!.bottom +
-            start +
-            (box!.height - start - _marginEnd) *
-                (transfer(input!) - offset) /
-                total;
+        origin = box!.bottom + start;
+        length = box!.height - start - _marginEnd;
+        break;
     }
+
+    // A single value, or only equal values, gives the axis no range:
+    // place everything in the middle instead of dividing by zero.
+    if (total == 0) {
+      return origin + length / 2;
+    }
+
+    return origin + length * (transfer(input!) - offset) / total;
   }
 
   Widget _text(num value) {
