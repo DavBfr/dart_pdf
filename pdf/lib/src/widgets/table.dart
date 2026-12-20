@@ -224,11 +224,8 @@ class FractionColumnWidth extends TableColumnWidth {
 }
 
 typedef OnCellFormat = String Function(int index, dynamic data);
-typedef OnCellDecoration = BoxDecoration Function(
-  int index,
-  dynamic data,
-  int rowNum,
-);
+typedef OnCellDecoration =
+    BoxDecoration Function(int index, dynamic data, int rowNum);
 
 /// A widget that uses the table layout algorithm for its children.
 class Table extends Widget with SpanningWidget {
@@ -341,6 +338,12 @@ class Table extends Widget with SpanningWidget {
     _context.apply(context);
     _context.firstLine = _context.lastLine;
   }
+
+  /// The number of rows a cell starting at [pageRowIndex] spans on the
+  /// current page. A row span can be cut by a page break, in which case the
+  /// cell only covers the remaining rows of this page.
+  int _pageRowSpan(int pageRowIndex, int rowSpan) =>
+      math.max(0, math.min(rowSpan, _heights.length - pageRowIndex));
 
   /// Get column and row spans of the table per unspanned cell (col-span, row-span).
   /// Also provide the according index of a spanned cell in [children], if present.
@@ -566,13 +569,17 @@ class Table extends Widget with SpanningWidget {
           cell.box = cell.box!.copyWith(left: left, bottom: totalHeight);
           assert(rowSpan >= 1);
           if (rowSpan > 1) {
+            final pageRowSpan = _pageRowSpan(pageRowIndex, rowSpan);
             final rowSpannedHeight = _getSpannedHeight(pageRowIndex, rowSpan);
             final remainingRowLineHeight = cell.box!.height - rowSpannedHeight;
             if (remainingRowLineHeight > 0) {
-              // Add remaining row line height, if cell is spanning over multiple rows
-              final distributedCellHeight = remainingRowLineHeight / rowSpan;
+              // Add remaining row line height, if cell is spanning over multiple rows.
+              // Only distribute over the rows on this page, as the span may be
+              // cut by a page break.
+              final distributedCellHeight =
+                  remainingRowLineHeight / pageRowSpan;
               lineHeight += distributedCellHeight;
-              for (var r = pageRowIndex; r < pageRowIndex + rowSpan; r++) {
+              for (var r = pageRowIndex; r < pageRowIndex + pageRowSpan; r++) {
                 _heights[r] += distributedCellHeight;
               }
             }
@@ -611,6 +618,8 @@ class Table extends Widget with SpanningWidget {
       if (totalHeight + lineHeight > constraints.maxHeight) {
         // In the second run, heights can still grow (but not shrink), so check again
         _context.lastLine = rowIndex;
+        // Forget the heights of the rows which moved to the next page.
+        _heights.length = pageRowIndex;
         break;
       }
       totalHeight += lineHeight;
@@ -704,13 +713,17 @@ class Table extends Widget with SpanningWidget {
 
       for (final cell in row.children) {
         final cellBox = cell.box!;
+        // A row-spanned cell cut by a page break may be taller than the
+        // table on this page: do not paint outside of the table.
+        final clipBottom = math.max(cellBox.bottom, 0.0);
+        final clipTop = math.min(cellBox.top, box!.height);
         context.canvas
           ..saveContext()
           ..drawRect(
             cellBox.left,
-            cellBox.bottom,
+            clipBottom,
             cellBox.width,
-            cellBox.height,
+            math.max(clipTop - clipBottom, 0.0),
           )
           ..clipPath();
         cell.paint(context);
@@ -817,8 +830,12 @@ class Table extends Widget with SpanningWidget {
     if (length <= 0) {
       return 0;
     }
+    final endIndex = math.min(startIndex + length, _heights.length);
+    if (startIndex >= endIndex) {
+      return 0;
+    }
     return _heights
-        .sublist(startIndex, startIndex + length)
+        .sublist(startIndex, endIndex)
         .reduce((prev, next) => prev + next);
   }
 }

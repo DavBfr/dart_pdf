@@ -407,6 +407,38 @@ void main() {
     );
   });
 
+  test('Table Widget Span across page break', () {
+    // A cell spanning more rows than fit on one page (#1957).
+    for (final spanContentHeight in [10.0, 900.0]) {
+      final spanCell = TableCell(
+        rowSpan: 60,
+        child: Container(
+          color: PdfColors.amber,
+          height: spanContentHeight,
+          child: Text('rowSpan: 60, height: $spanContentHeight'),
+        ),
+      );
+      pdf.addPage(
+        MultiPage(
+          build: (Context context) => [
+            Table(
+              border: TableBorder.all(),
+              columnWidths: const <int, TableColumnWidth>{
+                0: FixedColumnWidth(150),
+                1: FixedColumnWidth(100),
+              },
+              children: [
+                TableRow(children: [spanCell, Text('Row 0')]),
+                for (var i = 1; i < 60; i++)
+                  TableRow(children: [Text('Row $i')]),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+  });
+
   tearDownAll(() async {
     final file = File('widgets-table.pdf');
     await file.writeAsBytes(await pdf.save());
