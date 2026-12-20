@@ -1,12 +1,9 @@
 # Changelog
 
-## Unreleased
+## 3.15.0
 
-- Add support for table spans [gustl22]
+- Add support for table cell column and row spans with `TableCell(columnSpan:, rowSpan:)` [gustl22]
 - Add `TableCell.verticalAlignment` to override the row alignment per cell [Akusuma05]
-
-## 3.14.1
-
 - Fix a chart axis with a single value (or only equal values) writing NaN coordinates: the points are placed in the middle of the axis (#1597) [hanming5]
 
 ## 3.14.0
