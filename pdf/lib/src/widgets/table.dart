@@ -44,14 +44,24 @@ class TableRow {
 }
 
 class TableCell extends StatelessWidget {
-  TableCell({required this.child, this.columnSpan = 1, this.rowSpan = 1})
-    : assert(columnSpan >= 1, 'A table cell must at least span one column'),
-      assert(rowSpan >= 1, 'A table cell must at least span one row');
+  TableCell({
+    required this.child,
+    this.columnSpan = 1,
+    this.rowSpan = 1,
+    this.verticalAlignment,
+  }) : assert(columnSpan >= 1, 'A table cell must at least span one column'),
+       assert(rowSpan >= 1, 'A table cell must at least span one row');
 
   final Widget child;
 
   final int columnSpan;
   final int rowSpan;
+
+  /// The vertical alignment of this cell.
+  ///
+  /// If null, the alignment of the [TableRow] is used, and then
+  /// [Table.defaultVerticalAlignment].
+  final TableCellVerticalAlignment? verticalAlignment;
 
   @override
   Widget build(Context context) {
@@ -339,6 +349,14 @@ class Table extends Widget with SpanningWidget {
     _context.firstLine = _context.lastLine;
   }
 
+  /// The effective vertical alignment of [cell] in [row].
+  TableCellVerticalAlignment _alignmentOf(Widget cell, TableRow row) {
+    if (cell is TableCell && cell.verticalAlignment != null) {
+      return cell.verticalAlignment!;
+    }
+    return row.verticalAlignment ?? defaultVerticalAlignment;
+  }
+
   /// The number of rows a cell starting at [pageRowIndex] spans on the
   /// current page. A row span can be cut by a page break, in which case the
   /// cell only covers the remaining rows of this page.
@@ -592,29 +610,6 @@ class Table extends Widget with SpanningWidget {
 
       _heights[pageRowIndex] = lineHeight;
 
-      final align = row.verticalAlignment ?? defaultVerticalAlignment;
-
-      if (align == TableCellVerticalAlignment.full) {
-        // Compute the layout again to give the full height to all cells in this row (as lineHeight may has changed on later columns)
-        left = 0;
-        for (var colIndex = 0; colIndex < unspannedRow.length; colIndex++) {
-          final (colSpan, rowSpan, spannedColIndex) = unspannedRow[colIndex];
-          if (spannedColIndex != null) {
-            final cell = children[rowIndex].children[spannedColIndex];
-            final spannedWidth = _getSpannedWidth(colIndex, colSpan, widths);
-            final rowSpannedHeight = _getSpannedHeight(pageRowIndex, rowSpan);
-            final childConstraints = BoxConstraints.tightFor(
-              width: spannedWidth,
-              height: rowSpannedHeight,
-            );
-            cell.layout(context, childConstraints);
-            assert(cell.box != null);
-            cell.box = cell.box!.copyWith(left: left, bottom: totalHeight);
-          }
-          left += widths[colIndex];
-        }
-      }
-
       if (totalHeight + lineHeight > constraints.maxHeight) {
         // In the second run, heights can still grow (but not shrink), so check again
         _context.lastLine = rowIndex;
@@ -638,11 +633,28 @@ class Table extends Widget with SpanningWidget {
         continue;
       }
 
-      final align = row.verticalAlignment ?? defaultVerticalAlignment;
-
       for (final child in row.children) {
         double? childY;
         final rowSpan = child is TableCell ? child.rowSpan : 1;
+        final align = _alignmentOf(child, row);
+
+        if (align == TableCellVerticalAlignment.full) {
+          // Give the full (spanned) row height to the cell, now that all
+          // row heights of this page are final.
+          final cellBox = child.box!;
+          child.layout(
+            context,
+            BoxConstraints.tightFor(
+              width: cellBox.width,
+              height: _getSpannedHeight(pageRowIndex, rowSpan),
+            ),
+          );
+          assert(child.box != null);
+          child.box = child.box!.copyWith(
+            left: cellBox.left,
+            bottom: cellBox.bottom,
+          );
+        }
 
         // Inverse height, now that the totalHeight is known.
         switch (align) {

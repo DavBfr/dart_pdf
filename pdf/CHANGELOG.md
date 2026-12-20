@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add support for table spans [gustl22]
+- Add `TableCell.verticalAlignment` to override the row alignment per cell [Akusuma05]
 
 ## 3.14.0
 

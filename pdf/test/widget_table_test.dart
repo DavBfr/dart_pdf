@@ -439,6 +439,87 @@ void main() {
     }
   });
 
+  test('Table Widget TableCell verticalAlignment', () {
+    TableCell cell(TableCellVerticalAlignment? alignment) => TableCell(
+      verticalAlignment: alignment,
+      child: Container(color: PdfColors.blue, height: 20),
+    );
+
+    final top = cell(TableCellVerticalAlignment.top);
+    final middle = cell(TableCellVerticalAlignment.middle);
+    final bottom = cell(TableCellVerticalAlignment.bottom);
+    final full = cell(TableCellVerticalAlignment.full);
+    final inherited = cell(null);
+
+    final document = Document();
+    document.addPage(
+      Page(
+        build: (Context context) => Table(
+          defaultVerticalAlignment: TableCellVerticalAlignment.top,
+          defaultColumnWidth: const FixedColumnWidth(50),
+          children: [
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.bottom,
+              children: [
+                Container(color: PdfColors.red, height: 60),
+                top,
+                middle,
+                bottom,
+                full,
+                inherited,
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return document.save().then((_) {
+      // Table coordinates: the row spans from 0 (bottom) to 60 (top).
+      expect(top.box!.top, 60);
+      expect(middle.box!.bottom, 20);
+      expect(bottom.box!.bottom, 0);
+      expect(full.box!.height, 60);
+      expect(full.box!.bottom, 0);
+      // Falls back to the row alignment, not the table default.
+      expect(inherited.box!.bottom, 0);
+    });
+  });
+
+  test('Table Widget full alignment of a spanned cell', () async {
+    // A spans rows 0-1 with `full` alignment, B spans rows 1-2 and grows
+    // row 1 after A's row was laid out: A must still fill both rows.
+    final a = TableCell(
+      rowSpan: 2,
+      verticalAlignment: TableCellVerticalAlignment.full,
+      child: Container(color: PdfColors.red200),
+    );
+    final b = TableCell(
+      rowSpan: 2,
+      child: Container(color: PdfColors.blue200, height: 100),
+    );
+    Widget cell() => Container(color: PdfColors.grey300, height: 20);
+
+    final document = Document();
+    document.addPage(
+      Page(
+        build: (Context context) => Table(
+          defaultColumnWidth: const FixedColumnWidth(50),
+          children: [
+            TableRow(children: [a, cell(), cell()]),
+            TableRow(children: [b, cell()]),
+            TableRow(children: [cell(), cell()]),
+          ],
+        ),
+      ),
+    );
+    await document.save();
+
+    // Rows 0 and 1 are 20pt each, B adds (100 - 40) / 2 = 30pt to rows 1 and 2.
+    expect(a.box!.height, 70);
+    // A starts at the top of the 120pt high table.
+    expect(a.box!.top, 120);
+  });
+
   tearDownAll(() async {
     final file = File('widgets-table.pdf');
     await file.writeAsBytes(await pdf.save());
