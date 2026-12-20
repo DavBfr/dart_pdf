@@ -42,6 +42,17 @@ mixin Printing {
   /// the printer. May not work for all the printers and can depend on the
   /// drivers. (Supported platforms: Windows)
   ///
+  /// On Windows, with [usePrinterSettings] false, the print dialog opens on
+  /// the default printer with its paper that has the size of [format], in
+  /// either orientation. The classic dialog otherwise starts with the standard
+  /// Windows paper of that size, such as A5, and selects the paper with the
+  /// size of [format] when the user picks another printer. The modern dialog
+  /// ([windowsModernDialog]) only starts with the paper when the default
+  /// printer has it, and keeps the paper of the printer when the user picks
+  /// another one. Papers of photo printers are often reported a few
+  /// millimeters larger than their nominal size; pass the
+  /// [PrinterPaper.format] of such a paper as [format].
+  ///
   /// Set [outputType] to [OutputType.generic] to use the default printing
   /// system, or [OutputType.photos] to use the photo printing system.
   /// (Supported platforms: iOS)

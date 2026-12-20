@@ -17,6 +17,7 @@
 #include "print_job.h"
 #include "printing.h"
 
+#include <dlgs.h>
 #include <fpdfview.h>
 #include <objbase.h>
 #include <shlobj.h>
@@ -122,6 +123,156 @@ static bool isLandscapeOn(const Paper& paper, double width, double height) {
   return (width > height) != (paper.width > paper.height);
 }
 
+// Selects paper in dm instead of a custom paper size.
+static void selectPaper(DEVMODE* dm,
+                        const Paper& paper,
+                        double width,
+                        double height) {
+  dm->dmFields = DM_ORIENTATION | DM_PAPERSIZE;
+  dm->dmPaperSize = static_cast<short>(std::stoi(paper.id));
+  dm->dmOrientation = isLandscapeOn(paper, width, height) ? DMORIENT_LANDSCAPE
+                                                          : DMORIENT_PORTRAIT;
+}
+
+// The printer the print dialogs open with, or an empty string when there is
+// none.
+static std::string defaultPrinter() {
+  DWORD size = 0;
+  GetDefaultPrinter(nullptr, &size);
+  if (size == 0) {
+    return std::string{};
+  }
+
+  auto name = std::wstring(size, L'\0');
+  if (!GetDefaultPrinter(&name[0], &size)) {
+    return std::string{};
+  }
+  return toUtf8(name.c_str());
+}
+
+// The standard papers of Windows, from the built-in forms of the print
+// server. Built-in forms are listed in the order of their paper ids
+// (DMPAPER_LETTER is the first), which hold on every printer. Empty when the
+// forms cannot be read.
+static std::vector<Paper> standardPapers() {
+  auto papers = std::vector<Paper>{};
+  HANDLE server = nullptr;
+  if (!OpenPrinter(nullptr, &server, nullptr)) {
+    return papers;
+  }
+
+  DWORD needed = 0;
+  DWORD returned = 0;
+  EnumForms(server, 1, nullptr, 0, &needed, &returned);
+  auto buffer = std::vector<BYTE>(needed);
+  if (needed > 0 &&
+      EnumForms(server, 1, buffer.data(), needed, &needed, &returned)) {
+    auto forms = reinterpret_cast<FORM_INFO_1*>(buffer.data());
+    for (DWORD i = 0; i < returned; i++) {
+      if (forms[i].Flags != FORM_BUILTIN) {
+        continue;
+      }
+      // Sizes are in thousandths of a millimeter.
+      papers.push_back(Paper{std::to_string(i + 1), toUtf8(forms[i].pName),
+                             forms[i].Size.cx * pdfDpi / 25400.0,
+                             forms[i].Size.cy * pdfDpi / 25400.0});
+    }
+  }
+
+  ClosePrinter(server);
+  return papers;
+}
+
+// The page the classic print dialog keeps a paper for.
+struct DialogPage {
+  PrintJob* job;
+  double width;
+  double height;
+};
+
+const auto dialogPageProperty = L"nfet.printing.DialogPage";
+const UINT matchPaperMessage = WM_APP + 1;
+
+// The text of the selected item of combo box id in dialog.
+static std::wstring selectedText(HWND dialog, int id) {
+  auto combo = GetDlgItem(dialog, id);
+  auto index = SendMessage(combo, CB_GETCURSEL, 0, 0);
+  if (index == CB_ERR) {
+    return std::wstring{};
+  }
+  auto length = SendMessage(combo, CB_GETLBTEXTLEN, index, 0);
+  if (length == CB_ERR) {
+    return std::wstring{};
+  }
+  auto text = std::wstring(length + 1, L'\0');
+  SendMessage(combo, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(&text[0]));
+  text.resize(length);
+  return text;
+}
+
+// Selects the paper of the selected printer that has the size of the page, as
+// a paper the dialog started with is lost when the new printer does not know
+// its id.
+static void matchPaper(HWND dialog) {
+  auto page = static_cast<DialogPage*>(GetProp(dialog, dialogPageProperty));
+  auto printer = selectedText(dialog, cmb1);
+  if (!page || printer.empty()) {
+    return;
+  }
+
+  auto papers = page->job->listPaperSizes(toUtf8(printer.c_str()));
+  auto known = findPaper(papers, page->width, page->height);
+  if (!known) {
+    return;
+  }
+
+  // The dialog lists the papers of the printer by their name.
+  auto sizes = GetDlgItem(dialog, cmb2);
+  auto index =
+      SendMessage(sizes, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                  reinterpret_cast<LPARAM>(fromUtf8(known->name).c_str()));
+  if (index == CB_ERR) {
+    return;
+  }
+
+  // Notify the dialog as if the user made the selection, so it updates the
+  // settings it returns.
+  SendMessage(sizes, CB_SETCURSEL, index, 0);
+  SendMessage(dialog, WM_COMMAND, MAKEWPARAM(cmb2, CBN_SELCHANGE),
+              reinterpret_cast<LPARAM>(sizes));
+  auto orientation =
+      isLandscapeOn(*known, page->width, page->height) ? rad2 : rad1;
+  SendMessage(GetDlgItem(dialog, orientation), BM_CLICK, 0, 0);
+}
+
+static UINT_PTR CALLBACK printSetupHook(HWND dialog,
+                                        UINT message,
+                                        WPARAM wParam,
+                                        LPARAM lParam) {
+  switch (message) {
+    case WM_INITDIALOG:
+      SetProp(dialog, dialogPageProperty,
+              reinterpret_cast<HANDLE>(
+                  reinterpret_cast<PRINTDLG*>(lParam)->lCustData));
+      // Lets the dialog set the focus.
+      return TRUE;
+    case WM_COMMAND:
+      if (LOWORD(wParam) == cmb1 && HIWORD(wParam) == CBN_SELCHANGE) {
+        // The dialog lists the papers of the new printer once it has handled
+        // this message.
+        PostMessage(dialog, matchPaperMessage, 0, 0);
+      }
+      break;
+    case matchPaperMessage:
+      matchPaper(dialog);
+      return TRUE;
+    case WM_DESTROY:
+      RemoveProp(dialog, dialogPageProperty);
+      break;
+  }
+  return FALSE;
+}
+
 // The default settings of the printer driver with paperId selected. Starting
 // from the defaults keeps the settings that are specific to the driver, such as
 // borderless printing. Returns nullptr and sets error when the printer cannot
@@ -200,6 +351,48 @@ bool PrintJob::printPdf(const std::string& name,
   if (printer.empty()) {
     // nullptr uses the default driver config.
     auto dm = usePrinterSettings ? nullptr : createDevMode(width, height, 0);
+    // The printer dm was made for, for the modern dialog.
+    auto dmPrinter = std::wstring{};
+    if (dm) {
+      // The dialogs open with the default printer. Many drivers ignore a custom
+      // paper size, so prefer a paper of that printer that has the size of the
+      // page, or else the standard paper of Windows with that size. The classic
+      // dialog keeps a standard paper when the user picks another printer, and
+      // matches the paper of the new printer for the others.
+      auto dialogPrinter = defaultPrinter();
+      auto papers = listPaperSizes(dialogPrinter);
+      auto standard = standardPapers();
+      auto known = findPaper(papers, width, height);
+      auto isStandard = !known;
+      if (isStandard) {
+        known = findPaper(standard, width, height);
+      }
+      if (known) {
+        selectPaper(dm, *known, width, height);
+        if (isStandard) {
+          // Drivers can also select a standard paper by its form name.
+          wcsncpy_s(dm->dmFormName, CCHFORMNAME, fromUtf8(known->name).c_str(),
+                    _TRUNCATE);
+          dm->dmFields |= DM_FORMNAME;
+        }
+
+        // The modern dialog only takes the paper from the complete settings of
+        // a driver together with the name of their printer, so start from
+        // those of the driver, as for a paper of directPrintPdf.
+        auto error = std::string{};
+        auto driverDm =
+            windowsModernDialog
+                ? devModeForPaper(dialogPrinter,
+                                  static_cast<short>(std::stoi(known->id)),
+                                  isLandscapeOn(*known, width, height), error)
+                : nullptr;
+        if (driverDm) {
+          GlobalFree(dm);
+          dm = driverDm;
+          dmPrinter = fromUtf8(dialogPrinter);
+        }
+      }
+    }
 
     if (windowsModernDialog) {
       // --- MODERN OPTION (PrintDlgEx) ---
@@ -209,6 +402,22 @@ bool PrintJob::printPdf(const std::string& name,
       pdx.hDevMode = dm;
       dm = nullptr;  // dialog takes ownership; may replace with new alloc
       pdx.hDevNames = nullptr;
+      if (!dmPrinter.empty()) {
+        // Names the printer the settings were made for.
+        auto offset = sizeof(DEVNAMES) / sizeof(wchar_t);
+        auto chars = offset + dmPrinter.size() + 3;
+        auto names = static_cast<DEVNAMES*>(
+            GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, chars * sizeof(wchar_t)));
+        if (names) {
+          auto strings = reinterpret_cast<wchar_t*>(names);
+          names->wDriverOffset = static_cast<WORD>(offset + dmPrinter.size());
+          names->wDeviceOffset = static_cast<WORD>(offset);
+          names->wOutputOffset =
+              static_cast<WORD>(offset + dmPrinter.size() + 1);
+          wcscpy_s(strings + offset, dmPrinter.size() + 1, dmPrinter.c_str());
+          pdx.hDevNames = names;
+        }
+      }
       pdx.hDC = nullptr;
 
       // Flags: Use PD_RETURNDC to get the context we need for PDFium
@@ -251,6 +460,13 @@ bool PrintJob::printPdf(const std::string& name,
       pd.hDC = nullptr;
       pd.Flags = PD_USEDEVMODECOPIES | PD_RETURNDC | PD_PRINTSETUP |
                  PD_NOSELECTION | PD_NOPAGENUMS;
+      // Outlives the dialog, which runs until PrintDlg returns.
+      DialogPage page{this, width, height};
+      if (!usePrinterSettings) {
+        pd.Flags |= PD_ENABLESETUPHOOK;
+        pd.lpfnSetupHook = printSetupHook;
+        pd.lCustData = reinterpret_cast<LPARAM>(&page);
+      }
       pd.nCopies = 1;
       pd.nFromPage = 0xFFFF;
       pd.nToPage = 0xFFFF;
@@ -323,13 +539,8 @@ bool PrintJob::printPdf(const std::string& name,
         // Many drivers ignore a custom paper size, so prefer a paper of the
         // printer that has the size of the page.
         auto papers = listPaperSizes(printer);
-        auto known = findPaper(papers, width, height);
-        if (known) {
-          dm->dmFields = DM_ORIENTATION | DM_PAPERSIZE;
-          dm->dmPaperSize = static_cast<short>(std::stoi(known->id));
-          dm->dmOrientation = isLandscapeOn(*known, width, height)
-                                  ? DMORIENT_LANDSCAPE
-                                  : DMORIENT_PORTRAIT;
+        if (auto known = findPaper(papers, width, height)) {
+          selectPaper(dm, *known, width, height);
         }
       }
       hDC = CreateDC(TEXT("WINSPOOL"), printerName.c_str(), nullptr, dm);
