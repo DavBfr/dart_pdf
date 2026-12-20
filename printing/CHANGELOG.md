@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.1
+
+- Windows: the `layoutPdf` print dialog starts with the paper of the default printer, or else the standard paper, that has the size of `format`, instead of a custom paper size that many drivers ignore; the classic dialog also selects that paper when the user picks another printer (#1800, #1425) [ccromjongh]
+
 ## 6.0.0
 
 - Migrate to the `material_ui` package from the deprecated `flutter/material.dart` [xclud]
@@ -7,7 +11,6 @@
 
 ## 5.16.0
 
-- Windows: the `layoutPdf` print dialog starts with the paper of the default printer, or else the standard paper, that has the size of `format`, instead of a custom paper size that many drivers ignore; the classic dialog also selects that paper when the user picks another printer (#1800, #1425) [ccromjongh]
 - Fix PDF printing in Safari on iOS by printing in an iframe instead of opening a Blob URL in a new tab [mathis6787]
 - Fix the iOS `layoutPdf` print dialog freezing when the paper size is changed (#2036) [dpatel-jac]
 - Fit finished iOS documents (`dynamicLayout: false`) to the paper: centre and shrink pages larger than the printable area, rotate pages whose orientation differs from the paper's, and take the paper orientation from the first page [ftrippel]
