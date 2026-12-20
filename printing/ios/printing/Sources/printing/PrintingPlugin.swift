@@ -29,21 +29,19 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
         PrintingPlugin.instance = self
     }
 
-    @objc
-    public static func setDocument(job: UInt32, doc: UnsafePointer<UInt8>, size: UInt64) {
-        instance!.jobs[job]?.setDocument(Data(bytes: doc, count: Int(size)))
-    }
-
-    @objc
-    public static func setError(job: UInt32, message: UnsafePointer<CChar>) {
-        instance!.jobs[job]?.cancelJob(String(cString: message))
-    }
-
     /// Entry point
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "net.nfet.printing", binaryMessenger: registrar.messenger())
         let instance = PrintingPlugin(channel)
         registrar.addMethodCallDelegate(instance, channel: channel)
+        // Publishing is what makes the engine call detachFromEngine(for:).
+        registrar.publish(instance)
+    }
+
+    public func detachFromEngine(for _: FlutterPluginRegistrar) {
+        for job in jobs.values {
+            job.cancelPendingLayouts()
+        }
     }
 
     /// Flutter method handlers
@@ -157,8 +155,12 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
         }
     }
 
-    /// Request the Pdf document from flutter
-    public func onLayout(printJob: PrintJob, width: CGFloat, height: CGFloat, marginLeft: CGFloat, marginTop: CGFloat, marginRight: CGFloat, marginBottom: CGFloat) {
+    /// Request the Pdf document from flutter. The document (or an error) comes
+    /// back as the method-channel reply. A dlsym-based FFI callback was used here
+    /// before, but the exported symbols get stripped from statically linked apps
+    /// in App Store distribution builds, silently breaking the lookup and leaving
+    /// the print preview waiting forever.
+    public func onLayout(printJob: PrintJob, request: PrintJob.LayoutRequest? = nil, width: CGFloat, height: CGFloat, marginLeft: CGFloat, marginTop: CGFloat, marginRight: CGFloat, marginBottom: CGFloat) {
         let arg = [
             "width": width,
             "height": height,
@@ -169,7 +171,29 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "job": printJob.index,
         ] as [String: Any]
 
-        channel.invokeMethod("onLayout", arguments: arg)
+        let send = {
+            self.channel.invokeMethod("onLayout", arguments: arg) { result in
+                if let data = result as? FlutterStandardTypedData {
+                    printJob.setDocument(data.data, for: request)
+                } else if let error = result as? FlutterError {
+                    printJob.cancelJob(error.message, for: request)
+                } else {
+                    printJob.cancelJob(nil, for: request)
+                }
+            }
+        }
+
+        // The main thread may be waiting in numberOfPages for this very request,
+        // running only Flutter's run loop mode, where the main dispatch queue is
+        // not drained. Schedule the send in that mode as well.
+        if Thread.isMainThread {
+            send()
+        } else {
+            let mainLoop = CFRunLoopGetMain()
+            let modes = [CFRunLoopMode.commonModes.rawValue, PrintJob.flutterRunLoopMode.rawValue] as CFArray
+            CFRunLoopPerformBlock(mainLoop, modes, send)
+            CFRunLoopWakeUp(mainLoop)
+        }
     }
 
     /// send completion status to flutter
@@ -179,8 +203,10 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "error": error as Any,
             "job": printJob.index,
         ]
-        channel.invokeMethod("onCompleted", arguments: data)
         jobs.removeValue(forKey: UInt32(printJob.index))
+        DispatchQueue.main.async {
+            self.channel.invokeMethod("onCompleted", arguments: data)
+        }
     }
 
     /// send html to pdf data result to flutter
@@ -189,7 +215,9 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "doc": FlutterStandardTypedData(bytes: pdfData),
             "job": printJob.index,
         ]
-        channel.invokeMethod("onHtmlRendered", arguments: data)
+        DispatchQueue.main.async {
+            self.channel.invokeMethod("onHtmlRendered", arguments: data)
+        }
     }
 
     /// send html to pdf conversion error to flutter
@@ -198,18 +226,25 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "error": error,
             "job": printJob.index,
         ]
-        channel.invokeMethod("onHtmlError", arguments: data)
+        DispatchQueue.main.async {
+            self.channel.invokeMethod("onHtmlError", arguments: data)
+        }
     }
 
     /// send pdf to raster data result to flutter
-    public func onPageRasterized(printJob: PrintJob, imageData: Data, width: Int, height: Int) {
+    public func onPageRasterized(printJob: PrintJob, imageData: Data, width: Int, height: Int, isPng: Bool) {
         let data: NSDictionary = [
             "image": FlutterStandardTypedData(bytes: imageData),
             "width": width,
             "height": height,
             "job": printJob.index,
+            // Tells the Dart side whether `image` is already PNG-encoded bytes
+            // (no decode/re-encode needed) or a raw ARGB buffer (legacy path).
+            "isPng": isPng,
         ]
-        channel.invokeMethod("onPageRasterized", arguments: data)
+        DispatchQueue.main.async {
+            self.channel.invokeMethod("onPageRasterized", arguments: data)
+        }
     }
 
     public func onPageRasterEnd(printJob: PrintJob, error: String?) {
@@ -217,6 +252,8 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "job": printJob.index,
             "error": error as Any,
         ]
-        channel.invokeMethod("onPageRasterEnd", arguments: data)
+        DispatchQueue.main.async {
+            self.channel.invokeMethod("onPageRasterEnd", arguments: data)
+        }
     }
 }

@@ -47,12 +47,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -69,6 +69,7 @@ public class PrintingJob extends PrintDocumentAdapter {
     private byte[] documentData;
     private String jobName;
     private LayoutResultCallback callback;
+    private WebView htmlWebView;
     int index;
 
     PrintingJob(Context context, PrintingHandler printing, int index) {
@@ -341,10 +342,19 @@ public class PrintingJob extends PrintDocumentAdapter {
             shareIntent.setType("application/pdf");
             shareIntent.putExtra(Intent.EXTRA_STREAM, apkURI);
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            shareIntent.putExtra(Intent.EXTRA_SUBJECT, subject);
-            shareIntent.putExtra(Intent.EXTRA_TEXT, body);
-            shareIntent.putExtra(
-                    Intent.EXTRA_EMAIL, emails != null ? emails.toArray(new String[0]) : null);
+
+            if (subject != null && !subject.isEmpty()) {
+                shareIntent.putExtra(Intent.EXTRA_SUBJECT, subject);
+            }
+
+            if (body != null && !body.isEmpty()) {
+                shareIntent.putExtra(Intent.EXTRA_TEXT, body);
+            }
+
+            if (emails != null && !emails.isEmpty()) {
+                shareIntent.putExtra(Intent.EXTRA_EMAIL, emails.toArray(new String[0]));
+            }
+
             Intent chooserIntent = Intent.createChooser(shareIntent, null);
             List<ResolveInfo> resInfoList = context.getPackageManager().queryIntentActivities(
                     chooserIntent, PackageManager.MATCH_DEFAULT_ONLY);
@@ -367,20 +377,37 @@ public class PrintingJob extends PrintDocumentAdapter {
         Configuration configuration = context.getResources().getConfiguration();
         configuration.fontScale = (float) 1;
         Context webContext = context.createConfigurationContext(configuration);
-        final WebView webView = new WebView(webContext);
+        // Kept in a field, and this job is kept by PrintingHandler.htmlJobs,
+        // until the conversion has answered: see htmlJobs for why.
+        htmlWebView = new WebView(webContext);
+        final WebView webView = htmlWebView;
 
         webView.loadDataWithBaseURL(baseUrl, data, "text/HTML", "UTF-8", null);
 
         webView.setWebViewClient(new WebViewClient() {
+            private boolean printed = false;
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                // Some WebView versions finish the same page more than once;
+                // printing it twice would answer the job twice.
+                if (printed) {
+                    return;
+                }
+                printed = true;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                    // 72 dpi, because WebView converts the margins as if
+                    // one device unit were a point: at 600 dpi every margin
+                    // came out 600/72 times too wide, and a margin wider than
+                    // the page left no room to print and never answered. The
+                    // PDF is vector either way; the resolution only sets the
+                    // units Chromium lays the page out in.
                     PrintAttributes attributes =
                             new PrintAttributes.Builder()
                                     .setMediaSize(size)
                                     .setResolution(
-                                            new PrintAttributes.Resolution("pdf", "pdf", 600, 600))
+                                            new PrintAttributes.Resolution("pdf", "pdf", 72, 72))
                                     .setMinMargins(margins)
                                     .build();
 
@@ -394,6 +421,7 @@ public class PrintingJob extends PrintDocumentAdapter {
                                 try {
                                     byte[] fileContent = PdfConvert.readFile(file);
                                     printing.onHtmlRendered(PrintingJob.this, fileContent);
+                                    releaseHtmlWebView();
                                 } catch (IOException e) {
                                     onError(e.getMessage());
                                 }
@@ -402,12 +430,26 @@ public class PrintingJob extends PrintDocumentAdapter {
                             @Override
                             public void onError(String message) {
                                 printing.onHtmlError(PrintingJob.this, message);
+                                releaseHtmlWebView();
                             }
                         });
                     }
                 }
             }
         });
+    }
+
+    /// Destroys the WebView of a finished html conversion.
+    ///
+    /// Posted rather than done here: the result arrives from inside the
+    /// WebView's own print callback, which must not destroy it under itself.
+    private void releaseHtmlWebView() {
+        final WebView webView = htmlWebView;
+        htmlWebView = null;
+        if (webView == null) {
+            return;
+        }
+        new Handler(Looper.getMainLooper()).post(webView::destroy);
     }
 
     void setDocument(byte[] data) {
@@ -451,7 +493,6 @@ public class PrintingJob extends PrintDocumentAdapter {
 
                     final int width = Double.valueOf(page.getWidth() * scale).intValue();
                     final int height = Double.valueOf(page.getHeight() * scale).intValue();
-                    int stride = width * 4;
 
                     Matrix transform = new Matrix();
                     transform.setScale(scale.floatValue(), scale.floatValue());
@@ -462,14 +503,21 @@ public class PrintingJob extends PrintDocumentAdapter {
 
                     page.close();
 
-                    final ByteBuffer buf = ByteBuffer.allocate(stride * height);
-                    bitmap.copyPixelsToBuffer(buf);
+                    // Compress to PNG (lossless) on the native side, right after rendering,
+                    // instead of shipping the raw ARGB_8888 buffer across the MethodChannel.
+                    // The raw buffer was the direct cause of OutOfMemoryError crashes on
+                    // memory-constrained devices: a single large page could require a
+                    // multi-ten-megabyte contiguous allocation just to cross the channel,
+                    // on top of the bitmap and the platform codec's own copy of it.
+                    final ByteArrayOutputStream pngStream = new ByteArrayOutputStream();
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, pngStream);
                     bitmap.recycle();
+                    final byte[] pngBytes = pngStream.toByteArray();
 
                     new Handler(Looper.getMainLooper())
                             .post(()
-                                            -> printing.onPageRasterized(
-                                                    PrintingJob.this, buf.array(), width, height));
+                                            -> printing.onPageRasterized(PrintingJob.this, pngBytes,
+                                                    width, height, true));
                 }
 
                 renderer.close();

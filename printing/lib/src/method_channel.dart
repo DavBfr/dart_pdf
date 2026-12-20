@@ -30,10 +30,10 @@ import 'package:pdf/pdf.dart';
 
 import 'callback.dart';
 import 'interface.dart';
-import 'method_channel_js.dart' if (dart.library.io) 'method_channel_ffi.dart';
 import 'output_type.dart';
 import 'print_job.dart';
 import 'printer.dart';
+import 'printer_paper.dart';
 import 'printing_info.dart';
 import 'raster.dart';
 
@@ -89,15 +89,7 @@ class MethodChannelPrinting extends PrintingPlatform {
             ),
           );
 
-          if (job.useFFI) {
-            return setErrorFfi(job, e.toString());
-          }
-
           rethrow;
-        }
-
-        if (job.useFFI) {
-          return setDocumentFfi(job, bytes);
         }
 
         return Uint8List.fromList(bytes);
@@ -128,11 +120,18 @@ class MethodChannelPrinting extends PrintingPlatform {
       case 'onPageRasterized':
         final job = _printJobs.getJob(call.arguments['job']);
         if (job != null) {
-          final raster = PdfRaster(
-            call.arguments['width'],
-            call.arguments['height'],
-            call.arguments['image'],
-          );
+          final isPng = call.arguments['isPng'] == true;
+          final raster = isPng
+              ? PngPdfRaster(
+                  call.arguments['width'],
+                  call.arguments['height'],
+                  call.arguments['image'],
+                )
+              : PdfRaster(
+                  call.arguments['width'],
+                  call.arguments['height'],
+                  call.arguments['image'],
+                );
           job.onPageRasterized!.add(raster);
         }
         break;
@@ -156,10 +155,7 @@ class MethodChannelPrinting extends PrintingPlatform {
     Map<dynamic, dynamic>? result;
 
     try {
-      result = await _channel.invokeMethod(
-        'printingInfo',
-        <String, dynamic>{},
-      );
+      result = await _channel.invokeMethod('printingInfo', <String, dynamic>{});
     } catch (e) {
       assert(() {
         // ignore: avoid_print
@@ -183,13 +179,44 @@ class MethodChannelPrinting extends PrintingPlatform {
     bool usePrinterSettings,
     OutputType outputType,
     bool forceCustomPrintPaper,
-  ) async {
+    bool windowsModernDialog,
+    PrinterPaper? paper,
+  ) => layoutPdfForWindow(
+    printer,
+    onLayout,
+    name,
+    format,
+    dynamicLayout,
+    usePrinterSettings,
+    outputType,
+    forceCustomPrintPaper,
+    windowsModernDialog,
+    paper,
+  );
+
+  @override
+  Future<bool> layoutPdfForWindow(
+    Printer? printer,
+    LayoutCallback onLayout,
+    String name,
+    PdfPageFormat format,
+    bool dynamicLayout,
+    bool usePrinterSettings,
+    OutputType outputType,
+    bool forceCustomPrintPaper,
+    bool windowsModernDialog,
+    PrinterPaper? paper, {
+    int? windowHandle,
+    int? viewId,
+  }) async {
     final job = _printJobs.add(
       onCompleted: Completer<bool>(),
       onLayout: onLayout,
     );
 
     final params = <String, dynamic>{
+      'windowHandle': ?windowHandle,
+      'viewId': ?viewId,
       if (printer != null) 'printer': printer.url,
       'name': name,
       'job': job.index,
@@ -203,11 +230,16 @@ class MethodChannelPrinting extends PrintingPlatform {
       'usePrinterSettings': usePrinterSettings,
       'outputType': outputType.index,
       'forceCustomPrintPaper': forceCustomPrintPaper,
+      if (windowsModernDialog) 'windowsModernDialog': windowsModernDialog,
+      if (paper != null) 'paper': paper.id,
     };
 
+    // The job can fail before printPdf returns. Its error then reaches the
+    // await below, and must not be reported as unhandled in the meantime.
+    final completed = job.onCompleted!.future..ignore();
     await _channel.invokeMethod<int>('printPdf', params);
     try {
-      return await job.onCompleted!.future;
+      return await completed;
     } finally {
       _printJobs.remove(job.index);
     }
@@ -216,8 +248,10 @@ class MethodChannelPrinting extends PrintingPlatform {
   @override
   Future<List<Printer>> listPrinters() async {
     final params = <String, dynamic>{};
-    final list =
-        await _channel.invokeMethod<List<dynamic>>('listPrinters', params);
+    final list = await _channel.invokeMethod<List<dynamic>>(
+      'listPrinters',
+      params,
+    );
 
     final printers = <Printer>[];
 
@@ -226,6 +260,17 @@ class MethodChannelPrinting extends PrintingPlatform {
     }
 
     return printers;
+  }
+
+  @override
+  Future<List<PrinterPaper>> listPaperSizes(Printer printer) async {
+    final params = <String, dynamic>{'printer': printer.url};
+    final list = await _channel.invokeMethod<List<dynamic>>(
+      'listPaperSizes',
+      params,
+    );
+
+    return [for (final paper in list!) PrinterPaper.fromMap(paper)];
   }
 
   @override
@@ -254,8 +299,31 @@ class MethodChannelPrinting extends PrintingPlatform {
     String? subject,
     String? body,
     List<String>? emails,
-  ) async {
+  ) => _sharePdf(bytes, filename, bounds, subject, body, emails);
+
+  @override
+  Future<bool> sharePdfForWindow(
+    Uint8List bytes,
+    String filename,
+    Rect bounds,
+    String? subject,
+    String? body,
+    List<String>? emails, {
+    required int viewId,
+  }) =>
+      _sharePdf(bytes, filename, bounds, subject, body, emails, viewId: viewId);
+
+  Future<bool> _sharePdf(
+    Uint8List bytes,
+    String filename,
+    Rect bounds,
+    String? subject,
+    String? body,
+    List<String>? emails, {
+    int? viewId,
+  }) async {
     final params = <String, dynamic>{
+      'viewId': ?viewId,
       'doc': Uint8List.fromList(bytes),
       'name': filename,
       'subject': subject,
@@ -275,9 +343,7 @@ class MethodChannelPrinting extends PrintingPlatform {
     String? baseUrl,
     PdfPageFormat format,
   ) async {
-    final job = _printJobs.add(
-      onHtmlRendered: Completer<Uint8List>(),
-    );
+    final job = _printJobs.add(onHtmlRendered: Completer<Uint8List>());
 
     final params = <String, dynamic>{
       'html': html,
@@ -298,14 +364,8 @@ class MethodChannelPrinting extends PrintingPlatform {
   }
 
   @override
-  Stream<PdfRaster> raster(
-    Uint8List document,
-    List<int>? pages,
-    double dpi,
-  ) {
-    final job = _printJobs.add(
-      onPageRasterized: StreamController<PdfRaster>(),
-    );
+  Stream<PdfRaster> raster(Uint8List document, List<int>? pages, double dpi) {
+    final job = _printJobs.add(onPageRasterized: StreamController<PdfRaster>());
 
     final params = <String, dynamic>{
       'doc': Uint8List.fromList(document),

@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'ttf_parser.dart';
@@ -48,8 +47,10 @@ class TtfWriter {
     const weHaveATwoByTwo = 128;
 
     var offset = 10;
-    final bytes = glyph.data.buffer
-        .asByteData(glyph.data.offsetInBytes, glyph.data.lengthInBytes);
+    final bytes = glyph.data.buffer.asByteData(
+      glyph.data.offsetInBytes,
+      glyph.data.lengthInBytes,
+    );
     var flags = moreComponents;
 
     while (flags & moreComponents != 0) {
@@ -85,13 +86,16 @@ class TtfWriter {
     // Create the glyphs table
     final glyphsMap = <int, TtfGlyphInfo>{};
     final charMap = <int, int>{};
-    final overflow = <int>{};
     final compounds = <int, int>{};
+    final visited = <int>{};
 
     for (final char in chars) {
       if (char == 32) {
         final glyph = TtfGlyphInfo(
-            ttf.charToGlyphIndexMap[char]!, Uint8List(0), const <int>[]);
+          ttf.charToGlyphIndexMap[char]!,
+          Uint8List(0),
+          const <int>[],
+        );
         glyphsMap[glyph.index] = glyph;
         charMap[char] = glyph.index;
         continue;
@@ -106,13 +110,21 @@ class TtfWriter {
         continue;
       }
 
-      void addGlyph(glyphIndex) {
+      void addGlyph(int glyphIndex) {
+        // Marked before the components are visited, so shared or cyclic
+        // references are decoded once and cannot recurse forever.
+        if (!visited.add(glyphIndex)) {
+          return;
+        }
+        if (glyphIndex < 0 || glyphIndex >= ttf.glyphOffsets.length) {
+          throw FormatException('Compound glyph index $glyphIndex is invalid');
+        }
         final glyph = ttf.readGlyph(glyphIndex).copy();
         for (final g in glyph.compounds) {
           compounds[g] = -1;
-          overflow.add(g);
           addGlyph(g);
         }
+        // Components first: this order decides the subset glyph ids.
         glyphsMap[glyph.index] = glyph;
       }
 
@@ -121,23 +133,51 @@ class TtfWriter {
     }
 
     final glyphsInfo = <TtfGlyphInfo>[];
+    final usedGlyphs = <int>{};
 
     for (final char in chars) {
       final glyphsIndex = charMap[char];
       if (glyphsIndex != null) {
-        glyphsInfo.add(glyphsMap[glyphsIndex] ?? glyphsMap.values.first);
-        glyphsMap.remove(glyphsIndex);
+        final glyph = glyphsMap[glyphsIndex];
+        if (glyph != null) {
+          glyphsInfo.add(glyph);
+        } else if (glyphsMap.isNotEmpty) {
+          glyphsInfo.add(glyphsMap.values.first);
+        } else {
+          // The font has no glyph reachable for [char] AND every other glyph in the
+          // subset has already been consumed, so `glyphsMap.values.first` would throw
+          // `Bad state: No element`. Surface a clearer diagnostic that names the
+          // offending codepoint — this is typically a font/charset mismatch
+          // (e.g. Arabic Presentation Forms in a font with no Presentation glyphs).
+          throw Exception(
+            "Missing glyph for character '${String.fromCharCode(char)}' "
+            '(U+${char.toRadixString(16).toUpperCase().padLeft(4, '0')}) '
+            'in font ${ttf.fontName}. Use a font that includes this codepoint, '
+            'or strip/normalize the character before passing it to the PDF.',
+          );
+        }
+        // Several chars can share one glyph: look it up without consuming it,
+        // so each of them gets its own entry and later CIDs do not shift.
+        usedGlyphs.add(glyphsIndex);
       }
     }
 
-    glyphsInfo.addAll(glyphsMap.values);
+    glyphsInfo.addAll(
+      glyphsMap.values.where((glyph) => !usedGlyphs.contains(glyph.index)),
+    );
 
-    // Add compound glyphs
+    // Build an original-GID -> subset-GID index once; a linear search for
+    // every compound component scales quadratically on complex fonts.
+    final subsetIndices = <int, int>{};
+    for (var index = 0; index < glyphsInfo.length; index++) {
+      subsetIndices.putIfAbsent(glyphsInfo[index].index, () => index);
+    }
     for (final compound in compounds.keys) {
-      final index = glyphsInfo
-          .firstWhere((TtfGlyphInfo glyph) => glyph.index == compound);
-      compounds[compound] = glyphsInfo.indexOf(index);
-      assert((compounds[compound] ?? 0) >= 0, 'Unable to find the glyph');
+      final index = subsetIndices[compound];
+      if (index == null) {
+        throw FormatException('Missing compound glyph $compound in subset');
+      }
+      compounds[compound] = index;
     }
 
     // update compound indices
@@ -149,8 +189,9 @@ class TtfWriter {
 
     var glyphsTableLength = 0;
     for (final glyph in glyphsInfo) {
-      glyphsTableLength =
-          _wordAlign(glyphsTableLength + glyph.data.lengthInBytes);
+      glyphsTableLength = _wordAlign(
+        glyphsTableLength + glyph.data.lengthInBytes,
+      );
     }
     var offset = 0;
     final glyphsTable = Uint8List(_wordAlign(glyphsTableLength));
@@ -159,12 +200,14 @@ class TtfWriter {
 
     // Loca
     if (ttf.indexToLocFormat == 0) {
-      tables[TtfParser.loca_table] =
-          Uint8List(_wordAlign((glyphsInfo.length + 1) * 2)); // uint16
+      tables[TtfParser.loca_table] = Uint8List(
+        _wordAlign((glyphsInfo.length + 1) * 2),
+      ); // uint16
       tablesLength[TtfParser.loca_table] = (glyphsInfo.length + 1) * 2;
     } else {
-      tables[TtfParser.loca_table] =
-          Uint8List(_wordAlign((glyphsInfo.length + 1) * 4)); // uint32
+      tables[TtfParser.loca_table] = Uint8List(
+        _wordAlign((glyphsInfo.length + 1) * 4),
+      ); // uint32
       tablesLength[TtfParser.loca_table] = (glyphsInfo.length + 1) * 4;
     }
 
@@ -202,30 +245,32 @@ class TtfWriter {
       }
       final len = ttf.tableSize[tn]!;
       final data = Uint8List.fromList(
-          ttf.bytes.buffer.asUint8List(start, _wordAlign(len)));
+        ttf.bytes.buffer.asUint8List(start, _wordAlign(len)),
+      );
       tables[tn] = data;
       tablesLength[tn] = len;
     }
 
-    tables[TtfParser.head_table]!
-        .buffer
-        .asByteData()
-        .setUint32(8, 0); // checkSumAdjustment
-    tables[TtfParser.maxp_table]!
-        .buffer
-        .asByteData()
-        .setUint16(4, glyphsInfo.length);
-    tables[TtfParser.hhea_table]!
-        .buffer
-        .asByteData()
-        .setUint16(34, glyphsInfo.length); // numOfLongHorMetrics
+    tables[TtfParser.head_table]!.buffer.asByteData().setUint32(
+      8,
+      0,
+    ); // checkSumAdjustment
+    tables[TtfParser.maxp_table]!.buffer.asByteData().setUint16(
+      4,
+      glyphsInfo.length,
+    );
+    tables[TtfParser.hhea_table]!.buffer.asByteData().setUint16(
+      34,
+      glyphsInfo.length,
+    ); // numOfLongHorMetrics
 
     {
       // post Table
       final start = ttf.tableOffsets[TtfParser.post_table]!;
       const len = 32;
       final data = Uint8List.fromList(
-          ttf.bytes.buffer.asUint8List(start, _wordAlign(len)));
+        ttf.bytes.buffer.asUint8List(start, _wordAlign(len)),
+      );
       data.buffer.asByteData().setUint32(0, 0x00030000); // Version 3.0 no names
       tables[TtfParser.post_table] = data;
       tablesLength[TtfParser.post_table] = len;
@@ -238,8 +283,9 @@ class TtfWriter {
       final hmtxOffset = ttf.tableOffsets[TtfParser.hmtx_table]!;
       final hmtxData = hmtx.buffer.asByteData();
       final numOfLongHorMetrics = ttf.numOfLongHorMetrics;
-      final defaultAdvanceWidth =
-          ttf.bytes.getUint16(hmtxOffset + (numOfLongHorMetrics - 1) * 4);
+      final defaultAdvanceWidth = ttf.bytes.getUint16(
+        hmtxOffset + (numOfLongHorMetrics - 1) * 4,
+      );
       var index = 0;
       for (final glyph in glyphsInfo) {
         final advanceWidth = glyph.index < numOfLongHorMetrics
@@ -247,9 +293,11 @@ class TtfWriter {
             : defaultAdvanceWidth;
         final leftBearing = glyph.index < numOfLongHorMetrics
             ? ttf.bytes.getInt16(hmtxOffset + glyph.index * 4 + 2)
-            : ttf.bytes.getInt16(hmtxOffset +
-                numOfLongHorMetrics * 4 +
-                (glyph.index - numOfLongHorMetrics) * 2);
+            : ttf.bytes.getInt16(
+                hmtxOffset +
+                    numOfLongHorMetrics * 4 +
+                    (glyph.index - numOfLongHorMetrics) * 2,
+              );
         hmtxData.setUint16(index, advanceWidth);
         hmtxData.setInt16(index + 2, leftBearing);
         index += 4;
@@ -301,13 +349,17 @@ class TtfWriter {
       final start = ByteData(12 + numTables * 16);
       start.setUint32(0, 0x00010000);
       start.setUint16(4, numTables);
-      var pot = numTables;
-      while (pot & (pot - 1) != 0) {
-        pot++;
+      // sfnt uses the largest power of two <= numTables, not the next one.
+      var searchPower = 1;
+      var entrySelector = 0;
+      while (searchPower * 2 <= numTables) {
+        searchPower *= 2;
+        entrySelector++;
       }
-      start.setUint16(6, pot * 16);
-      start.setUint16(8, math.log(pot).toInt());
-      start.setUint16(10, pot * 16 - numTables * 16);
+      final searchRange = searchPower * 16;
+      start.setUint16(6, searchRange);
+      start.setUint16(8, entrySelector);
+      start.setUint16(10, numTables * 16 - searchRange);
 
       // Create the table directory
       var count = 0;
@@ -334,8 +386,10 @@ class TtfWriter {
         start.setUint8(12 + count * 16 + 1, runes[1]);
         start.setUint8(12 + count * 16 + 2, runes[2]);
         start.setUint8(12 + count * 16 + 3, runes[3]);
-        start.setUint32(12 + count * 16 + 4,
-            _calcTableChecksum(data.buffer.asByteData())); // checkSum
+        start.setUint32(
+          12 + count * 16 + 4,
+          _calcTableChecksum(data.buffer.asByteData()),
+        ); // checkSum
         start.setUint32(12 + count * 16 + 8, offset); // offset
         start.setUint32(12 + count * 16 + 12, tablesLength[name]!); // length
 
@@ -355,9 +409,10 @@ class TtfWriter {
       final output = bytes.toBytes();
 
       final crc = 0xB1B0AFBA - _calcTableChecksum(output.buffer.asByteData());
-      output.buffer
-          .asByteData()
-          .setUint32(headOffset + 8, crc & 0xffffffff); // checkSumAdjustment
+      output.buffer.asByteData().setUint32(
+        headOffset + 8,
+        crc & 0xffffffff,
+      ); // checkSumAdjustment
 
       return output;
     }

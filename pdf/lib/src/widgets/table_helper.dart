@@ -25,8 +25,8 @@ import 'theme.dart';
 import 'widget.dart';
 
 typedef OnCell = Widget? Function(int index, dynamic data, int rowNum);
-typedef OnCellTextStyle = TextStyle? Function(
-    int index, dynamic data, int rowNum);
+typedef OnCellTextStyle =
+    TextStyle? Function(int index, dynamic data, int rowNum);
 
 mixin TableHelper {
   static TextAlign _textAlign(Alignment align) {
@@ -95,9 +95,20 @@ mixin TableHelper {
 
     final rows = <TableRow>[];
 
+    // Resolve the table direction once: an explicit [tableDirection] wins,
+    // otherwise the ambient [Directionality] is used when a [context] is
+    // available. When neither is known the direction stays unset on the cells
+    // so they keep inheriting the ambient [Directionality] (e.g. for RTL text
+    // shaping). In a RTL table the first logical column is laid out on the
+    // right, so each row is reversed before being added to the table.
+    final resolvedDirection =
+        tableDirection ?? (context == null ? null : Directionality.of(context));
+    final textDirection = resolvedDirection ?? TextDirection.ltr;
+    final isRtl = resolvedDirection == TextDirection.rtl;
+
     var rowNum = 0;
     if (headers != null) {
-      final tableRow = <Widget>[];
+      var tableRow = <Widget>[];
 
       for (final dynamic cell in headers) {
         tableRow.add(
@@ -113,23 +124,26 @@ mixin TableHelper {
                         ? cell.toString()
                         : headerFormat(tableRow.length, cell),
                     style: headerStyle,
-                    textDirection: headerDirection,
+                    textDirection: headerDirection ?? resolvedDirection,
                   ),
           ),
         );
       }
-      rows.add(TableRow(
-        children: tableRow,
-        repeat: true,
-        decoration: headerDecoration,
-      ));
+      if (isRtl) {
+        tableRow = tableRow.reversed.toList();
+      }
+      rows.add(
+        TableRow(
+          children: tableRow,
+          repeat: true,
+          decoration: headerDecoration,
+        ),
+      );
       rowNum++;
     }
 
-    final textDirection =
-        context == null ? TextDirection.ltr : Directionality.of(context);
     for (final row in data) {
-      final tableRow = <Widget>[];
+      var tableRow = <Widget>[];
       final isOdd = (rowNum - headerCount) % 2 != 0;
       if (rowNum < headerCount) {
         for (final dynamic cell in row) {
@@ -149,7 +163,7 @@ mixin TableHelper {
                           : headerFormat(tableRow.length, cell),
                       style: headerStyle,
                       textAlign: textAlign,
-                      textDirection: headerDirection,
+                      textDirection: headerDirection ?? resolvedDirection,
                     ),
             ),
           );
@@ -168,19 +182,27 @@ mixin TableHelper {
               child: cell is Widget
                   ? cell
                   : cellBuilder?.call(tableRow.length, cell, rowNum) ??
-                      Text(
-                        cellFormat == null
-                            ? cell.toString()
-                            : cellFormat(tableRow.length, cell),
-                        style: textStyleBuilder?.call(
-                                tableRow.length, cell, rowNum) ??
-                            (isOdd ? oddCellStyle : cellStyle),
-                        textAlign: _textAlign(align.resolve(textDirection)),
-                        textDirection: tableDirection,
-                      ),
+                        Text(
+                          cellFormat == null
+                              ? cell.toString()
+                              : cellFormat(tableRow.length, cell),
+                          style:
+                              textStyleBuilder?.call(
+                                tableRow.length,
+                                cell,
+                                rowNum,
+                              ) ??
+                              (isOdd ? oddCellStyle : cellStyle),
+                          textAlign: _textAlign(align.resolve(textDirection)),
+                          textDirection: resolvedDirection,
+                        ),
             ),
           );
         }
+      }
+
+      if (isRtl) {
+        tableRow = tableRow.reversed.toList();
       }
 
       var decoration = isOdd ? oddRowDecoration : rowDecoration;
@@ -188,11 +210,13 @@ mixin TableHelper {
         decoration = headerDecoration;
       }
 
-      rows.add(TableRow(
-        children: tableRow,
-        repeat: rowNum < headerCount,
-        decoration: decoration,
-      ));
+      rows.add(
+        TableRow(
+          children: tableRow,
+          repeat: rowNum < headerCount,
+          decoration: decoration,
+        ),
+      );
       rowNum++;
     }
     return Table(

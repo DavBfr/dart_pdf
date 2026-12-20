@@ -18,7 +18,6 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:pdf/pdf.dart';
@@ -79,26 +78,31 @@ class WidgetWrapper extends pw.ImageProvider {
     final wrappedWidget =
         key.currentContext!.findRenderObject() as RenderRepaintBoundary;
     final image = await wrappedWidget.toImage(pixelRatio: pixelRatio);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    try {
+      final byteData = await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
 
-    if (byteData == null) {
+      if (byteData == null) {
+        return WidgetWrapper._(
+          Uint8List(0),
+          0,
+          0,
+          PdfImageOrientation.topLeft,
+          dpi,
+        );
+      }
+
       return WidgetWrapper._(
-        Uint8List(0),
-        0,
-        0,
-        PdfImageOrientation.topLeft,
+        byteData.buffer.asUint8List(),
+        image.width,
+        image.height,
+        orientation ?? PdfImageOrientation.topLeft,
         dpi,
       );
+    } finally {
+      image.dispose();
     }
-
-    final imageData = byteData.buffer.asUint8List();
-    return WidgetWrapper._(
-      imageData,
-      image.width,
-      image.height,
-      orientation ?? PdfImageOrientation.topLeft,
-      dpi,
-    );
   }
 
   /// Wrap a Flutter Widget to an ImageProvider.
@@ -135,15 +139,13 @@ class WidgetWrapper extends pw.ImageProvider {
   }) async {
     assert(pixelRatio > 0);
 
-    if (!constraints.hasBoundedHeight || !constraints.hasBoundedHeight) {
+    if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
       throw Exception(
-          'Unable to convert an unbounded widget. Add maxWidth and maxHeight to the constraints.');
+        'Unable to convert an unbounded widget. Add maxWidth and maxHeight to the constraints.',
+      );
     }
 
-    widget = ConstrainedBox(
-      constraints: constraints,
-      child: widget,
-    );
+    widget = ConstrainedBox(constraints: constraints, child: widget);
 
     final prop = DiagnosticPropertiesBuilder();
     widget.debugFillProperties(prop);
@@ -159,7 +161,7 @@ class WidgetWrapper extends pw.ImageProvider {
 
     if (computedConstraints == null ||
         !computedConstraints.hasBoundedWidth ||
-        !computedConstraints.hasBoundedWidth) {
+        !computedConstraints.hasBoundedHeight) {
       throw Exception('Unable to convert an unbounded widget.');
     }
 
@@ -168,7 +170,9 @@ class WidgetWrapper extends pw.ImageProvider {
 
     final renderView = RenderView(
       child: RenderPositionedBox(
-          alignment: Alignment.center, child: repaintBoundary),
+        alignment: Alignment.center,
+        child: repaintBoundary,
+      ),
       configuration: ViewConfiguration.fromView(view),
       view: view,
     );
@@ -195,18 +199,22 @@ class WidgetWrapper extends pw.ImageProvider {
       ..flushPaint();
 
     final image = await repaintBoundary.toImage(pixelRatio: pixelRatio);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (bytes == null) {
-      throw Exception('Unable to read image data');
-    }
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (bytes == null) {
+        throw Exception('Unable to read image data');
+      }
 
-    return WidgetWrapper._(
-      bytes.buffer.asUint8List(),
-      image.width,
-      image.height,
-      orientation ?? PdfImageOrientation.topLeft,
-      dpi,
-    );
+      return WidgetWrapper._(
+        bytes.buffer.asUint8List(),
+        image.width,
+        image.height,
+        orientation ?? PdfImageOrientation.topLeft,
+        dpi,
+      );
+    } finally {
+      image.dispose();
+    }
   }
 
   /// The image data

@@ -1,5 +1,70 @@
 # Changelog
 
+## 6.0.0
+
+- Migrate to the `material_ui` package from the deprecated `flutter/material.dart` [xclud]
+- Require Flutter 3.47.0 and Dart 3.13.0, as required by `material_ui`
+
+## 5.16.0
+
+- Fix PDF printing in Safari on iOS by printing in an iframe instead of opening a Blob URL in a new tab [mathis6787]
+- Fix the iOS `layoutPdf` print dialog freezing when the paper size is changed (#2036) [dpatel-jac]
+- Fit finished iOS documents (`dynamicLayout: false`) to the paper: centre and shrink pages larger than the printable area, rotate pages whose orientation differs from the paper's, and take the paper orientation from the first page [ftrippel]
+- Fix Android `convertHtml` hanging with a left margin, with margins wider than the page, and when its WebView is garbage collected during the conversion [rodrifelix99]
+- Fix iOS `Printing.raster` drawing a page displaced and clipped when its CropBox is not at the top right of its MediaBox (#1572) [MjnMixael]
+- Dispose the temporary image in `PdfRaster.toPng` [palmoni5]
+- Render the latest PDF preview request after a slow build [palmoni5]
+- Share one in-flight download in `PdfMemoryCache` [palmoni5]
+- Add `Printing.listPaperSizes` and `PrinterPaper` to list the paper sizes a printer supports (Windows)
+- Add `paper` to `Printing.directPrintPdf` to print on one of those papers, keeping the other settings of the printer driver such as borderless printing, regardless of `usePrinterSettings` (Windows)
+- Windows: select the paper of the printer that matches `format` when `usePrinterSettings` is false, instead of a custom paper size that many drivers ignore (#1425)
+- Add `windowHandle` (Windows) and `viewId` (macOS) to `layoutPdf` and `directPrintPdf`, and `viewId` to `sharePdf`: the dialogs stay owned by that window for the whole job, even when focus moves while the document is prepared. If that window was closed or hidden, the job completes with `false` instead of opening on another window
+- Fix the Windows print dialog not being owned by the window that started the job with multiple windows
+- Fix the Windows file dialog of print-to-file printers (Microsoft Print to PDF, XPS Document Writer, `FILE:` port) opening without an owner window, possibly behind the app: the file name is now asked in a dialog owned by the app window, and cancelling it or a failing `StartDoc` completes the job
+- Fix `directPrintPdf` on Windows never completing when the printer cannot be opened
+- Fix Windows printing, `listPrinters` and `raster` blocking the UI thread: they now run on a dedicated print thread that serializes PDFium calls
+- Fix a Windows crash in `directPrintPdf` when the printer driver cannot be queried: the `DC_EXTRA` error value `-1` was used as the size of the driver data
+- Fix Windows printing to a printer whose driver reports no device metrics: the page size reached `onLayout` as NaN or infinity; the job now completes with an error instead
+- Initialize PDFium on Windows on first use instead of at plugin registration, and destroy it only if the plugin initialized it
+- Add the `PRINTING_PDFIUM_DIR` CMake option on Windows to use an existing PDFium build instead of downloading one
+- Fix the Windows build bundling a `pdfium.dll` found on `PATH` instead of the one it compiles against
+- Load PDFium on Windows from a private `pdfium_printing.dll` next to the plugin, so it no longer shares its non-thread-safe global state with another `pdfium.dll` loaded by the application
+- Download PDFium 5200 for Windows through the GitHub release asset API, verify the archive SHA-256, and fall back to the release URL
+- Fix print jobs on Linux never being released and `layoutPdf` not completing when the document cannot be spooled: each job now holds its own reference to the method channel, sends `onCompleted` once on completion, cancellation or a spool error, and is deleted afterwards. The selected printer is no longer kept in a process-wide global, and the printer and page setup chosen in the print dialog are retained until the job is created
+- Fix `raster` blocking the GTK main thread on Linux: pages are rendered by PDFium on a background worker and delivered on the main thread; empty documents, invalid page sizes and bitmaps complete with an error
+- Load PDFium on Linux in a private linker namespace (`dlmopen`) from a bundled `libpdfium_printing.so`, so its global state and symbols are not shared with another PDFium loaded by the application, and the plugin no longer links `libpdfium.so`
+- Add the `PRINTING_PDFIUM_DIR` CMake option (or environment variable) on Linux to use an existing PDFium build instead of downloading one
+- Fix `layoutPdf` and `directPrintPdf` never completing on Linux when the `onLayout` callback throws: the job is now cancelled and completes with the error, as on Android, iOS and macOS
+- Fix `OutOfMemoryError` when rastering PDF pages on Android: compress to PNG natively (`Bitmap.compress`) right after rendering instead of shipping the raw `ARGB_8888` buffer across the `MethodChannel` — a single large page could require a multi-ten-megabyte contiguous allocation just to cross the channel, on top of the bitmap and the codec's own copy of it. Same fix applied to iOS (`CGImageDestination`). `PdfRaster`/`method_channel.dart` gain `PngPdfRaster`, mirroring the `_WebPdfRaster` pattern already used on web: `toPng()` returns the bytes as-is, with no decode/re-encode round trip. Fixes #1805
+
+## 5.15.1
+
+- Fix iOS use-after-free crash in `CGPDFDocumentGetNumberOfPages`: UIKit reads the PDF document from a background page-count thread while dynamic layout replaces it on the main thread; document access is now lock-guarded
+- Fix GHSA-hq66-cqwq-w95j: update pdf.js to 6.2.108
+- Fix `RangeError` in `PdfPreviewRaster._raster` when the preview is disposed while a page is being rasterized: re-check `mounted` after awaiting `page.toPng()`, since `dispose()` clears `pages` and the resumed continuation would write to a stale index [PiotrWpl]
+- Fix layoutPdf hanging forever in iOS App Store builds: return the document via the method-channel reply instead of a dlsym FFI callback, whose symbols are stripped from statically linked (Swift Package Manager) apps by distribution builds
+- Fix iOS/macOS crash (force-unwrapped CGDataProvider) when layoutPdf receives empty or malformed document data
+- Fix iOS `convertHtml` crash on iOS 26+ (UISceneDelegate lifecycle): resolve the key window from `connectedScenes` instead of the deprecated `delegate.window`/`keyWindow` lookup [Bilonik]
+- Fix Windows memory initialization in `print_job.cpp`: use `dmSize + dmDriverExtra` instead of `sizeof(DEVMODE)` for `ZeroMemory` — `DEVMODE` is a variable-length struct [timothee-escandell]
+- Fix Windows and Linux callbacks being routed to the wrong isolate with multiple `FlutterEngine`s (multi-window): the method channel is now owned by the plugin instance instead of a global
+- Fix PDFium being destroyed on Windows while another plugin instance is still using it: the library is now reference counted on Windows and Linux
+- Fix `TypeError` when reading `dartPdfJsBaseUrl` for a local Pdf.js path on web [khlebobul]
+
+## 5.15.0
+
+- Fix CVE-2024-4367: load pdf.js via ESM import (pdf.js 5.7.284)
+- Fix lint issues
+- Add Swift Package Manager support
+- Fix iOS crash in pickPrinter when the selected printer has a nil URL
+- fix printing web override and update pdf dependencies
+- Fix Windows PDFium lifecycle
+- Implementing support for modern print dialog on windows
+- Fix thread issues on iOS and MacOS printing plugin
+- Use random starting point for job IDs
+- PrintJob list shared between instances to avoid problems with multiple windows.
+- Fixed deadlock on macOS with newer Flutter versions & added filtering of redundant pdf layout requests.
+- Update min dart sdk to 3.12.0
+
 ## 5.14.3
 
 - Update according to breaking changes in the new AssetManifest API [Pierre Fellendael]

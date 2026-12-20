@@ -48,19 +48,11 @@ void main() {
   });
 
   test('sharePdf', () async {
-    expect(
-      await Printing.sharePdf(
-        bytes: Uint8List(0),
-      ),
-      true,
-    );
+    expect(await Printing.sharePdf(bytes: Uint8List(0)), true);
   });
 
   test('pickPrinter', () async {
-    expect(
-      await Printing.pickPrinter(context: MockContext()),
-      null,
-    );
+    expect(await Printing.pickPrinter(context: MockContext()), null);
   });
 
   test('directPrintPdf', () async {
@@ -73,11 +65,32 @@ void main() {
     );
   });
 
-  test('raster', () async {
+  test('listPaperSizes', () async {
+    expect(await Printing.listPaperSizes(const Printer(url: 'test')), [_paper]);
+  });
+
+  test('directPrintPdf on a paper', () async {
+    final mock = PrintingPlatform.instance as MockPrinting;
+
     expect(
-      Printing.raster(Uint8List(0)),
-      isInstanceOf<Stream>(),
+      await Printing.directPrintPdf(
+        onLayout: (_) => Uint8List(0),
+        printer: const Printer(url: 'test'),
+        paper: _paper,
+      ),
+      true,
     );
+    expect(mock.lastPaper, _paper);
+  });
+
+  test('PrinterPaper', () {
+    expect(PrinterPaper.fromMap(_paper.toMap()), _paper);
+    expect(_paper.format, PdfPageFormat(_paper.width, _paper.height));
+    expect(_paper.toString(), isA<String>());
+  });
+
+  test('raster', () async {
+    expect(Printing.raster(Uint8List(0)), isInstanceOf<Stream>());
   });
 
   test('test image', () async {
@@ -94,9 +107,18 @@ void main() {
   });
 }
 
+const _paper = PrinterPaper(
+  id: '153',
+  name: 'North America 4x 6',
+  width: 288,
+  height: 432,
+);
+
 class MockPrinting extends Mock
     with MockPlatformInterfaceMixin
     implements PrintingPlatform {
+  PrinterPaper? lastPaper;
+
   @override
   Future<PrintingInfo> info() async => PrintingInfo.unavailable;
 
@@ -110,8 +132,15 @@ class MockPrinting extends Mock
     bool usePrinterSettings,
     OutputType outputType,
     bool forceCustomPrintPaper,
-  ) async =>
-      true;
+    bool windowsModernDialog,
+    PrinterPaper? paper,
+  ) async {
+    lastPaper = paper;
+    return true;
+  }
+
+  @override
+  Future<List<PrinterPaper>> listPaperSizes(Printer printer) async => [_paper];
 
   @override
   Future<bool> sharePdf(
@@ -121,8 +150,7 @@ class MockPrinting extends Mock
     String? subject,
     String? body,
     List<String>? emails,
-  ) async =>
-      true;
+  ) async => true;
 
   @override
   Future<Printer?> pickPrinter(Rect bounds) async => null;

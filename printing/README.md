@@ -49,7 +49,7 @@ for documentation.
 
    ```html
    <script>
-     var dartPdfJsVersion = "3.2.146";
+     var dartPdfJsVersion = "6.2.108";
    </script>
    ```
     5.1. If you want to manually set the alternative location for loading Pdf.js library for the web, the following script has to be added to your `web/index.html` file, just before `</head>`.
@@ -76,6 +76,14 @@ for documentation.
    ```
 
   See the releases here: <https://github.com/bblanchon/pdfium-binaries/releases>
+
+   On Windows, an app that already ships PDFium can make the plugin use that
+   build instead of downloading one. The directory must contain the
+   `PDFiumConfig.cmake` of a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) release:
+
+   ```python
+   set(PRINTING_PDFIUM_DIR "C:/path/to/pdfium" CACHE PATH "" FORCE)
+   ```
 
 ## Examples
 
@@ -136,6 +144,22 @@ Or share the document to other applications:
 
 ```dart
 await Printing.sharePdf(bytes: await doc.save(), filename: 'my-document.pdf');
+```
+
+To print directly on a paper the printer driver supports, such as a borderless paper (Windows):
+
+```dart
+if ((await Printing.info()).canListPaperSizes) {
+  final printer = (await Printing.listPrinters()).first;
+  final papers = await Printing.listPaperSizes(printer);
+  final paper = papers.firstWhere((paper) => paper.name.contains('Borderless'));
+  await Printing.directPrintPdf(
+    printer: printer,
+    paper: paper,
+    format: paper.format,
+    onLayout: (PdfPageFormat format) async => doc.save(),
+  );
+}
 ```
 
 To print an HTML document:

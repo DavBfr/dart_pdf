@@ -188,7 +188,8 @@ class PdfXrefTable extends PdfDataType with PdfDiagnostic {
       if (o.settings.verbose) {
         stopStopwatch();
         debugFill(
-            'Creation time: ${elapsedStopwatch / Duration.microsecondsPerSecond} seconds');
+          'Creation time: ${elapsedStopwatch / Duration.microsecondsPerSecond} seconds',
+        );
         debugFill('File size: ${s.offset} bytes');
         debugFill('Objects: ${objects.length}');
         writeDebug(s);
@@ -278,7 +279,8 @@ class PdfXrefTable extends PdfDataType with PdfDiagnostic {
       if (o.settings.verbose) {
         stopStopwatch();
         debugFill(
-            'Creation time: ${elapsedStopwatch / Duration.microsecondsPerSecond} seconds');
+          'Creation time: ${elapsedStopwatch / Duration.microsecondsPerSecond} seconds',
+        );
         debugFill('File size: ${s.offset} bytes');
         debugFill('Objects: ${objects.length}');
         writeDebug(s);
@@ -297,12 +299,7 @@ class PdfXrefTable extends PdfDataType with PdfDiagnostic {
     final block = <PdfXref>[]; // xrefs in this block
 
     // We need block 0 to exist
-    block.add(const PdfXref(
-      0,
-      0,
-      gen: 65535,
-      type: PdfCrossRefEntryType.free,
-    ));
+    block.add(const PdfXref(0, 0, gen: 65535, type: PdfCrossRefEntryType.free));
 
     final objOffset = s.offset;
     s.putString('xref\n');
@@ -377,7 +374,9 @@ class PdfXrefTable extends PdfDataType with PdfDiagnostic {
       params['/Index'] = PdfArray.fromNum(blocks);
     }
 
-    final bytes = ((math.log(offset) / math.ln2).ceil() / 8).ceil();
+    // A byte boundary (e.g. 0x100 or 0x10000) needs one more byte to
+    // represent the offset; logarithms also introduce rounding errors.
+    final bytes = math.max(1, (offset.bitLength + 7) ~/ 8);
     final w = [1, bytes, 1];
     params['/W'] = PdfArray.fromNum(w);
     final wl = w.reduce((a, b) => a + b);

@@ -22,11 +22,7 @@ import 'decoration.dart';
 import 'widget.dart';
 
 class BorderStyle {
-  const BorderStyle({
-    this.paint = true,
-    this.pattern,
-    this.phase = 0,
-  });
+  const BorderStyle({this.paint = true, this.pattern, this.phase = 0});
 
   static const none = BorderStyle(paint: false);
   static const solid = BorderStyle();
@@ -77,20 +73,56 @@ abstract class BoxBorder {
     BorderRadius? borderRadius,
   });
 
+  /// PDF stroke colors carry no alpha channel, so the opacity of [color] has
+  /// to be set on the graphics state
+  /// (ISO 32000-1:2008, 11.6.4.4).
+  ///
+  /// Returns true when a graphic state has been saved and the caller has to
+  /// call [endStroke] once the side is painted.
+  static bool _beginStroke(Context context, PdfColor color) {
+    if (color.alpha >= 1.0) {
+      return false;
+    }
+    context.canvas
+      ..saveContext()
+      ..setGraphicState(PdfGraphicState(strokeOpacity: color.alpha));
+    return true;
+  }
+
+  static void _endStroke(Context context, bool restore) {
+    if (restore) {
+      context.canvas.restoreContext();
+    }
+  }
+
   static void _paintUniformBorderWithCircle(
-      Context context, PdfRect box, BorderSide side) {
+    Context context,
+    PdfRect box,
+    BorderSide side,
+  ) {
+    final restore = _beginStroke(context, side.color);
     side.style.setStyle(context);
     context.canvas
       ..setStrokeColor(side.color)
       ..setLineWidth(side.width)
-      ..drawEllipse(box.left + box.width / 2.0, box.bottom + box.height / 2.0,
-          box.width / 2.0, box.height / 2.0)
+      ..drawEllipse(
+        box.left + box.width / 2.0,
+        box.bottom + box.height / 2.0,
+        box.width / 2.0,
+        box.height / 2.0,
+      )
       ..strokePath();
     side.style.unsetStyle(context);
+    _endStroke(context, restore);
   }
 
-  static void _paintUniformBorderWithRadius(Context context, PdfRect box,
-      BorderSide side, BorderRadius borderRadius) {
+  static void _paintUniformBorderWithRadius(
+    Context context,
+    PdfRect box,
+    BorderSide side,
+    BorderRadius borderRadius,
+  ) {
+    final restore = _beginStroke(context, side.color);
     side.style.setStyle(context);
     context.canvas
       ..setLineJoin(PdfLineJoin.miter)
@@ -100,10 +132,15 @@ abstract class BoxBorder {
     borderRadius.paint(context, box);
     context.canvas.strokePath();
     side.style.unsetStyle(context);
+    _endStroke(context, restore);
   }
 
   static void _paintUniformBorderWithRectangle(
-      Context context, PdfRect box, BorderSide side) {
+    Context context,
+    PdfRect box,
+    BorderSide side,
+  ) {
+    final restore = _beginStroke(context, side.color);
     side.style.setStyle(context);
     context.canvas
       ..setLineJoin(PdfLineJoin.miter)
@@ -113,6 +150,7 @@ abstract class BoxBorder {
       ..drawBox(box)
       ..strokePath();
     side.style.unsetStyle(context);
+    _endStroke(context, restore);
   }
 }
 
@@ -126,8 +164,10 @@ class BorderSide {
   });
 
   /// A hairline black border that is not rendered.
-  static const BorderSide none =
-      BorderSide(width: 0.0, style: BorderStyle.none);
+  static const BorderSide none = BorderSide(
+    width: 0.0,
+    style: BorderStyle.none,
+  );
 
   /// The color of this side of the border.
   final PdfColor color;
@@ -138,11 +178,7 @@ class BorderSide {
   /// The style of this side of the border.
   final BorderStyle style;
 
-  BorderSide copyWith({
-    PdfColor? color,
-    double? width,
-    BorderStyle? style,
-  }) =>
+  BorderSide copyWith({PdfColor? color, double? width, BorderStyle? style}) =>
       BorderSide(
         color: color ?? this.color,
         width: width ?? this.width,
@@ -181,28 +217,27 @@ class Border extends BoxBorder {
     PdfColor color = PdfColors.black,
     double width = 1.0,
     BorderStyle style = BorderStyle.solid,
-  }) =>
-      Border.fromBorderSide(
-        BorderSide(color: color, width: width, style: style),
-      );
+  }) => Border.fromBorderSide(
+    BorderSide(color: color, width: width, style: style),
+  );
 
   /// Creates a border whose sides are all the same.
   const Border.fromBorderSide(BorderSide side)
-      : top = side,
-        right = side,
-        bottom = side,
-        left = side,
-        super();
+    : top = side,
+      right = side,
+      bottom = side,
+      left = side,
+      super();
 
   /// Creates a border with symmetrical vertical and horizontal sides.
   const Border.symmetric({
     BorderSide vertical = BorderSide.none,
     BorderSide horizontal = BorderSide.none,
-  })  : left = vertical,
-        top = horizontal,
-        right = vertical,
-        bottom = horizontal,
-        super();
+  }) : left = vertical,
+       top = horizontal,
+       right = vertical,
+       bottom = horizontal,
+       super();
 
   @override
   final BorderSide top;
@@ -233,14 +268,20 @@ class Border extends BoxBorder {
 
       switch (shape) {
         case BoxShape.circle:
-          assert(borderRadius == null,
-              'A borderRadius can only be given for rectangular boxes.');
+          assert(
+            borderRadius == null,
+            'A borderRadius can only be given for rectangular boxes.',
+          );
           BoxBorder._paintUniformBorderWithCircle(context, box, top);
           break;
         case BoxShape.rectangle:
           if (borderRadius != null) {
             BoxBorder._paintUniformBorderWithRadius(
-                context, box, top, borderRadius);
+              context,
+              box,
+              top,
+              borderRadius,
+            );
             return;
           }
           BoxBorder._paintUniformBorderWithRectangle(context, box, top);
@@ -249,8 +290,10 @@ class Border extends BoxBorder {
       return;
     }
 
-    assert(borderRadius == null,
-        'A borderRadius can only be given for a uniform Border.');
+    assert(
+      borderRadius == null,
+      'A borderRadius can only be given for a uniform Border.',
+    );
 
     context.canvas
       ..setLineCap(PdfLineCap.square)
@@ -258,6 +301,7 @@ class Border extends BoxBorder {
       ..setLineJoin(PdfLineJoin.miter);
 
     if (top.style.paint) {
+      final restore = BoxBorder._beginStroke(context, top.color);
       top.style.setStyle(context);
       context.canvas
         ..setStrokeColor(top.color)
@@ -265,9 +309,11 @@ class Border extends BoxBorder {
         ..drawLine(box.left, box.top, box.right, box.top)
         ..strokePath();
       top.style.unsetStyle(context);
+      BoxBorder._endStroke(context, restore);
     }
 
     if (right.style.paint) {
+      final restore = BoxBorder._beginStroke(context, right.color);
       right.style.setStyle(context);
       context.canvas
         ..setStrokeColor(right.color)
@@ -275,9 +321,11 @@ class Border extends BoxBorder {
         ..drawLine(box.right, box.top, box.right, box.bottom)
         ..strokePath();
       right.style.unsetStyle(context);
+      BoxBorder._endStroke(context, restore);
     }
 
     if (bottom.style.paint) {
+      final restore = BoxBorder._beginStroke(context, bottom.color);
       bottom.style.setStyle(context);
       context.canvas
         ..setStrokeColor(bottom.color)
@@ -285,9 +333,11 @@ class Border extends BoxBorder {
         ..drawLine(box.right, box.bottom, box.left, box.bottom)
         ..strokePath();
       bottom.style.unsetStyle(context);
+      BoxBorder._endStroke(context, restore);
     }
 
     if (left.style.paint) {
+      final restore = BoxBorder._beginStroke(context, left.color);
       left.style.setStyle(context);
       context.canvas
         ..setStrokeColor(left.color)
@@ -295,6 +345,7 @@ class Border extends BoxBorder {
         ..drawLine(box.left, box.top, box.left, box.bottom)
         ..strokePath();
       left.style.unsetStyle(context);
+      BoxBorder._endStroke(context, restore);
     }
   }
 }
