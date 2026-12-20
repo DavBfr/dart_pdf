@@ -296,6 +296,230 @@ void main() {
     );
   });
 
+  test('Table Widget Span', () {
+    Widget _buildSpanCell({
+      int columnSpan = 1,
+      int rowSpan = 1,
+      PdfColor? color,
+      double? height,
+    }) {
+      return TableCell(
+        child: Container(
+          color: color,
+          height: height,
+          child: Text(
+            'colSpan: $columnSpan, rowSpan: $rowSpan, height: $height',
+          ),
+        ),
+        columnSpan: columnSpan,
+        rowSpan: rowSpan,
+      );
+    }
+
+    pdf.addPage(
+      Page(
+        build: (Context context) => Table(
+          children: [
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                Container(color: PdfColors.blue, height: 20),
+                Container(color: PdfColors.red, height: 20),
+                Container(color: PdfColors.green, height: 30),
+              ],
+            ),
+            TableRow(
+              children: [
+                _buildSpanCell(columnSpan: 2, color: PdfColors.red, height: 20),
+                Container(color: PdfColors.blue, height: 20),
+              ],
+            ),
+            TableRow(
+              children: [
+                Container(color: PdfColors.green, height: 20),
+                _buildSpanCell(
+                  columnSpan: 2,
+                  color: PdfColors.blue,
+                  height: 20,
+                ),
+              ],
+            ),
+            TableRow(
+              children: [
+                _buildSpanCell(
+                  columnSpan: 3,
+                  color: PdfColors.blue,
+                  height: 20,
+                ),
+              ],
+            ),
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.bottom,
+              children: [
+                Container(color: PdfColors.red, height: 20),
+                _buildSpanCell(
+                  columnSpan: 2,
+                  rowSpan: 2,
+                  color: PdfColors.green,
+                  height: 60,
+                ),
+              ],
+            ),
+            TableRow(
+              children: [
+                _buildSpanCell(rowSpan: 2, color: PdfColors.green, height: 60),
+              ],
+            ),
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.full,
+              children: [
+                Container(color: PdfColors.blue, height: 20),
+                _buildSpanCell(rowSpan: 2, color: PdfColors.red),
+              ],
+            ),
+            TableRow(
+              children: [
+                Container(color: PdfColors.red, height: 20),
+                Container(color: PdfColors.green, height: 20),
+              ],
+            ),
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.full,
+              children: [
+                _buildSpanCell(rowSpan: 2, color: PdfColors.blue),
+                _buildSpanCell(rowSpan: 2, color: PdfColors.red),
+                Container(color: PdfColors.green),
+              ],
+            ),
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.full,
+              children: [Container(color: PdfColors.blue)],
+            ),
+          ],
+          border: TableBorder.all(),
+          columnWidths: <int, TableColumnWidth>{
+            0: const FixedColumnWidth(80),
+            1: const FlexColumnWidth(2),
+            2: const FractionColumnWidth(.2),
+          },
+        ),
+      ),
+    );
+  });
+
+  test('Table Widget Span across page break', () {
+    // A cell spanning more rows than fit on one page (#1957).
+    for (final spanContentHeight in [10.0, 900.0]) {
+      final spanCell = TableCell(
+        rowSpan: 60,
+        child: Container(
+          color: PdfColors.amber,
+          height: spanContentHeight,
+          child: Text('rowSpan: 60, height: $spanContentHeight'),
+        ),
+      );
+      pdf.addPage(
+        MultiPage(
+          build: (Context context) => [
+            Table(
+              border: TableBorder.all(),
+              columnWidths: const <int, TableColumnWidth>{
+                0: FixedColumnWidth(150),
+                1: FixedColumnWidth(100),
+              },
+              children: [
+                TableRow(children: [spanCell, Text('Row 0')]),
+                for (var i = 1; i < 60; i++)
+                  TableRow(children: [Text('Row $i')]),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+  });
+
+  test('Table Widget TableCell verticalAlignment', () {
+    TableCell cell(TableCellVerticalAlignment? alignment) => TableCell(
+      verticalAlignment: alignment,
+      child: Container(color: PdfColors.blue, height: 20),
+    );
+
+    final top = cell(TableCellVerticalAlignment.top);
+    final middle = cell(TableCellVerticalAlignment.middle);
+    final bottom = cell(TableCellVerticalAlignment.bottom);
+    final full = cell(TableCellVerticalAlignment.full);
+    final inherited = cell(null);
+
+    final document = Document();
+    document.addPage(
+      Page(
+        build: (Context context) => Table(
+          defaultVerticalAlignment: TableCellVerticalAlignment.top,
+          defaultColumnWidth: const FixedColumnWidth(50),
+          children: [
+            TableRow(
+              verticalAlignment: TableCellVerticalAlignment.bottom,
+              children: [
+                Container(color: PdfColors.red, height: 60),
+                top,
+                middle,
+                bottom,
+                full,
+                inherited,
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return document.save().then((_) {
+      // Table coordinates: the row spans from 0 (bottom) to 60 (top).
+      expect(top.box!.top, 60);
+      expect(middle.box!.bottom, 20);
+      expect(bottom.box!.bottom, 0);
+      expect(full.box!.height, 60);
+      expect(full.box!.bottom, 0);
+      // Falls back to the row alignment, not the table default.
+      expect(inherited.box!.bottom, 0);
+    });
+  });
+
+  test('Table Widget full alignment of a spanned cell', () async {
+    // A spans rows 0-1 with `full` alignment, B spans rows 1-2 and grows
+    // row 1 after A's row was laid out: A must still fill both rows.
+    final a = TableCell(
+      rowSpan: 2,
+      verticalAlignment: TableCellVerticalAlignment.full,
+      child: Container(color: PdfColors.red200),
+    );
+    final b = TableCell(
+      rowSpan: 2,
+      child: Container(color: PdfColors.blue200, height: 100),
+    );
+    Widget cell() => Container(color: PdfColors.grey300, height: 20);
+
+    final document = Document();
+    document.addPage(
+      Page(
+        build: (Context context) => Table(
+          defaultColumnWidth: const FixedColumnWidth(50),
+          children: [
+            TableRow(children: [a, cell(), cell()]),
+            TableRow(children: [b, cell()]),
+            TableRow(children: [cell(), cell()]),
+          ],
+        ),
+      ),
+    );
+    await document.save();
+
+    // Rows 0 and 1 are 20pt each, B adds (100 - 40) / 2 = 30pt to rows 1 and 2.
+    expect(a.box!.height, 70);
+    // A starts at the top of the 120pt high table.
+    expect(a.box!.top, 120);
+  });
+
   tearDownAll(() async {
     final file = File('widgets-table.pdf');
     await file.writeAsBytes(await pdf.save());
