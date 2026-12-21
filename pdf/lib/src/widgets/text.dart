@@ -1022,11 +1022,7 @@ class RichText extends Widget with SpanningWidget {
           final space =
               font.stringMetrics(' ') * (style.fontSize! * textScaleFactor);
 
-          final spanText = (useArabic && _textDirection == TextDirection.rtl
-              ? arabic.convert(span.text!)
-              : useBidi && _textDirection == TextDirection.rtl
-              ? bidi.logicalToVisual(span.text!)
-              : span.text)!;
+          final spanText = span.text!;
           // Fast path: a run of printable ASCII with no space is one word on
           // one line, so both splits — and the regex engine behind the word
           // split — can be skipped. Serial numbers and ticket numbers, the
@@ -1051,7 +1047,18 @@ class RichText extends Widget with SpanningWidget {
                 : lineSplitter?.call(spanLines[line]) ??
                       spanLines[line].split(_splitWhitespace);
             for (var index = 0; index < words.length; index++) {
-              final word = words[index];
+              // Convert one word at a time instead of the whole span. The
+              // reordering of a right-to-left paragraph has to happen per line,
+              // and the line breaks are decided here, in logical order.
+              // Reordering the whole span first moves the last words of the
+              // paragraph onto the first line as soon as it wraps (#1476).
+              final word = _textDirection == TextDirection.rtl
+                  ? (useArabic
+                        ? arabic.convert(words[index])
+                        : useBidi
+                        ? bidi.logicalToVisual(words[index])
+                        : words[index])
+                  : words[index];
 
               if (word.isEmpty) {
                 offsetX +=
