@@ -134,6 +134,65 @@ static GtkPrinter* find_printer(const gchar* name) {
   return search.result;
 }
 
+// Upper bound for the CUPS/GTK backend to report the printer details.
+static constexpr guint kPrinterDetailsTimeoutMs = 3000;
+
+struct PrinterDetailsWait {
+  GMainLoop* loop;
+};
+
+static void on_printer_details_acquired(GtkPrinter* printer,
+                                        gboolean success,
+                                        gpointer data) {
+  (void)printer;
+  (void)success;
+  g_main_loop_quit(static_cast<PrinterDetailsWait*>(data)->loop);
+}
+
+static gboolean on_printer_details_timeout(gpointer data) {
+  g_main_loop_quit(static_cast<PrinterDetailsWait*>(data)->loop);
+  return G_SOURCE_REMOVE;
+}
+
+// Loads the printer details (PPD / IPP attributes) if the backend has not
+// fetched them yet. Without them, gtk_printer_get_default_page_size returns
+// NULL. The wait is bounded so that an unreachable printer cannot block.
+static void ensure_printer_details(GtkPrinter* printer) {
+  if (gtk_printer_has_details(printer)) {
+    return;
+  }
+
+  PrinterDetailsWait wait{g_main_loop_new(nullptr, FALSE)};
+  const gulong handler =
+      g_signal_connect(printer, "details-acquired",
+                       G_CALLBACK(on_printer_details_acquired), &wait);
+  const guint timeout = g_timeout_add(kPrinterDetailsTimeoutMs,
+                                      on_printer_details_timeout, &wait);
+
+  gtk_printer_request_details(printer);
+  // The signal may already have been emitted synchronously.
+  if (!gtk_printer_has_details(printer)) {
+    g_main_loop_run(wait.loop);
+  }
+
+  g_signal_handler_disconnect(printer, handler);
+  // The timeout source is already gone if it fired.
+  GSource* timeout_source = g_main_context_find_source_by_id(nullptr, timeout);
+  if (timeout_source != nullptr) {
+    g_source_destroy(timeout_source);
+  }
+  g_main_loop_unref(wait.loop);
+}
+
+// Page setup for a printer chosen without the dialog: the default paper of
+// the printer queue (e.g. a label size configured in CUPS), or the locale
+// default paper (A4 / Letter) when the printer does not report one.
+static GtkPageSetup* printer_page_setup(GtkPrinter* printer) {
+  ensure_printer_details(printer);
+  GtkPageSetup* setup = gtk_printer_get_default_page_size(printer);
+  return setup != nullptr ? setup : gtk_page_setup_new();
+}
+
 bool print_job::direct_print_pdf(const gchar* name,
                                  const uint8_t data[],
                                  size_t size,
@@ -144,7 +203,7 @@ bool print_job::direct_print_pdf(const gchar* name,
   }
 
   auto settings = gtk_print_settings_new();
-  auto setup = gtk_page_setup_new();
+  auto setup = printer_page_setup(selectedPrinter);
   printJob = gtk_print_job_new(name, selectedPrinter, settings, setup);
   const bool queued = this->write_job(data, size);
 
@@ -189,7 +248,7 @@ bool print_job::print_pdf(const gchar* name,
     }
 
     settings = gtk_print_settings_new();
-    setup = gtk_page_setup_new();
+    setup = printer_page_setup(selectedPrinter);
 
   } else {
     dialog = GTK_PRINT_UNIX_DIALOG(gtk_print_unix_dialog_new(name, nullptr));
