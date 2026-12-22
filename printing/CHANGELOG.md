@@ -3,6 +3,7 @@
 ## 6.0.1
 
 - Windows: the `layoutPdf` print dialog starts with the paper of the default printer, or else the standard paper, that has the size of `format`, instead of a custom paper size that many drivers ignore; the classic dialog also selects that paper when the user picks another printer (#1800, #1425) [ccromjongh]
+- Linux: `directPrintPdf` lays out on the default paper of the printer queue, such as a label size configured in CUPS, instead of always A4 or Letter
 
 ## 6.0.0
 
