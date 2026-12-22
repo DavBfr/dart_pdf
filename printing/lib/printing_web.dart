@@ -51,6 +51,10 @@ class PrintingPlugin extends PrintingPlatform {
 
   static const String _frameId = '__net_nfet_printing__';
 
+  /// The `window` property holding the CMap location of the `pdfjsLib` loaded
+  /// by this plugin. Like `pdfjsLib`, it has to survive a hot restart.
+  static const String _cMapUrlId = '__net_nfet_printing_cmaps__';
+
   static const _pdfJsCdnPath = 'https://unpkg.com/pdfjs-dist';
 
   static const _pdfJsVersion = '6.2.108';
@@ -65,19 +69,20 @@ class PrintingPlugin extends PrintingPlatform {
       )
       .toDart;
 
-  /// The base URL for loading pdf.js library
-  late String _pdfJsUrlBase;
-
   Future<void> _initPlugin() async {
     await _loading.acquire();
 
     if (!_hasPdfJsLib) {
+      final String baseUrl;
+      final String cMapUrl;
+
       // Check if the source of PDF.js library is overridden via
       // [dartPdfJsBaseUrl] JavaScript variable.
       if (web.window.hasProperty(_dartPdfJsBaseUrl.toJS).toDart) {
-        _pdfJsUrlBase = web.window
+        baseUrl = web.window
             .getProperty<js.JSString?>(_dartPdfJsBaseUrl.toJS)!
             .toDart;
+        cMapUrl = '${baseUrl}cmaps/';
       } else {
         final pdfJsVersion =
             web.window.hasProperty(_dartPdfJsVersion.toJS).toDart
@@ -85,13 +90,15 @@ class PrintingPlugin extends PrintingPlatform {
                   .getProperty<js.JSString?>(_dartPdfJsVersion.toJS)!
                   .toDart
             : _pdfJsVersion;
-        _pdfJsUrlBase = '$_pdfJsCdnPath@$pdfJsVersion/build/';
+        baseUrl = '$_pdfJsCdnPath@$pdfJsVersion/build/';
+        // The npm package has the CMaps next to build/, not inside it.
+        cMapUrl = '$_pdfJsCdnPath@$pdfJsVersion/cmaps/';
       }
 
       // pdf.js 4+ ships ES modules only (.mjs), so load it with a dynamic
       // import() instead of a classic <script> tag.
-      final importUrl = '${_pdfJsUrlBase}pdf.min.mjs';
-      final workerUrl = '${_pdfJsUrlBase}pdf.worker.min.mjs';
+      final importUrl = '${baseUrl}pdf.min.mjs';
+      final workerUrl = '${baseUrl}pdf.worker.min.mjs';
       await web.window
           .callMethod<js.JSPromise>(
             'eval'.toJS,
@@ -99,6 +106,7 @@ class PrintingPlugin extends PrintingPlatform {
 (async function() {
   var m = await import("$importUrl");
   window.pdfjsLib = m;
+  window.$_cMapUrlId = "$cMapUrl";
   m.GlobalWorkerOptions.workerSrc = "$workerUrl";
 })()'''
                 .toJS,
@@ -306,9 +314,12 @@ class PrintingPlugin extends PrintingPlatform {
     // still download/share the same document bytes after preview rasterization.
     final settings = Settings()..data = Uint8List.fromList(document).toJS;
 
-    if (!_hasPdfJsLib) {
+    final cMapUrl = web.window
+        .getProperty<js.JSString?>(_cMapUrlId.toJS)
+        ?.toDart;
+    if (cMapUrl != null) {
       settings
-        ..cMapUrl = '$_pdfJsUrlBase/cmaps/'
+        ..cMapUrl = cMapUrl
         ..cMapPacked = true;
     }
 

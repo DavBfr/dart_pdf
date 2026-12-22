@@ -2,6 +2,7 @@
 
 ## 6.0.1
 
+- Web: fix `Printing.raster` dropping text that needs a predefined CMap, such as Japanese text in a font that is not embedded, by passing the location of the CMaps to pdf.js (#1999) [shu421]
 - Windows: the `layoutPdf` print dialog starts with the paper of the default printer, or else the standard paper, that has the size of `format`, instead of a custom paper size that many drivers ignore; the classic dialog also selects that paper when the user picks another printer (#1800, #1425) [ccromjongh]
 
 ## 6.0.0

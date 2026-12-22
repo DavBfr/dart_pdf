@@ -67,6 +67,9 @@ for documentation.
     </script>
    ```
 
+    Copy the `cmaps/` directory of the [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) package next to `pdf.min.mjs` (cdnjs does not have it). Without it, `Printing.raster` drops text that needs a predefined CMap, such as Japanese text in a font that is not embedded.
+    The same text is dropped if your app loads pdf.js itself and sets `pdfjsLib`, as the plugin does not know where its CMaps are.
+
 6. For Windows and Linux, you can force the pdfium version and architecture
    on your main `CMakeLists.txt` with:
 
