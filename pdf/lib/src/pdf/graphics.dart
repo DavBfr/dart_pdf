@@ -663,6 +663,7 @@ class PdfGraphics {
     double? size;
     double? rise;
     var cursor = 0.0;
+    var first = true;
     for (final span in spans) {
       if (!identical(span.font, font) || span.size != size) {
         setFont(span.font, span.size);
@@ -674,12 +675,14 @@ class PdfGraphics {
         _buf.putString(' Ts ');
         rise = span.rise;
       }
-      if (span.x != cursor) {
-        // Td moves from the start of the previous span, not from the pen.
+      if (!first || span.x != cursor) {
+        // TJ advances the text matrix. Even at the same declared origin, Td
+        // resets it from the previous span's end to the previous line origin.
         PdfNumList([span.x - cursor, 0]).output(_page, _buf);
         _buf.putString(' Td ');
         cursor = span.x;
       }
+      first = false;
       _buf.putString('[');
       span.font.putText(_buf, span.text);
       _buf.putString(']TJ ');

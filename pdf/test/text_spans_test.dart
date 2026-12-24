@@ -71,6 +71,36 @@ void main() {
     expect(empty, isNot(contains('BT ')));
   });
 
+  test(
+    'Pdf text spans reset the text matrix when the next origin is equal',
+    () async {
+      final content = await _content((pdf, canvas) {
+        final font = PdfFont.helvetica(pdf);
+        final small = PdfFont.courier(pdf);
+        canvas.drawTextSpans(
+          [
+            PdfTextSpan(font, 24, 'base'),
+            PdfTextSpan(small, 10, 'mark', x: 0, rise: 8),
+            PdfTextSpan(font, 24, 'next', x: 0),
+          ],
+          50,
+          700,
+        );
+      });
+      expect(
+        _textObject(content),
+        matches(
+          RegExp(
+            r'^BT 50 700 Td 0 Tc 0 Tw 100 Tz 0 Tr '
+            r'/F\d+ 24 Tf 0 Ts \[\(base\)\]TJ '
+            r'/F\d+ 10 Tf 8 Ts 0 0 Td \[\(mark\)\]TJ '
+            r'/F\d+ 24 Tf 0 Ts 0 0 Td \[\(next\)\]TJ ET $',
+          ),
+        ),
+      );
+    },
+  );
+
   test('Pdf text spans of one font write it once', () async {
     final content = await _content((pdf, canvas) {
       final font = PdfFont.helvetica(pdf);
@@ -90,6 +120,34 @@ void main() {
       ),
     );
   });
+
+  test(
+    'Pdf text spans reset repeated nonzero origins and move backwards',
+    () async {
+      final content = await _content((pdf, canvas) {
+        final font = PdfFont.helvetica(pdf);
+        canvas.drawTextSpans(
+          [
+            PdfTextSpan(font, 10, 'first', x: 30),
+            PdfTextSpan(font, 10, 'overlap', x: 30),
+            PdfTextSpan(font, 10, 'back', x: -10),
+          ],
+          50,
+          700,
+        );
+      });
+      expect(
+        _textObject(content),
+        matches(
+          RegExp(
+            r'^BT 50 700 Td 0 Tc 0 Tw 100 Tz 0 Tr '
+            r'/F\d+ 10 Tf 0 Ts 30 0 Td \[\(first\)\]TJ '
+            r'0 0 Td \[\(overlap\)\]TJ -40 0 Td \[\(back\)\]TJ ET $',
+          ),
+        ),
+      );
+    },
+  );
 
   test('Pdf text spans reset a rise of a single span, also negative', () async {
     final content = await _content((pdf, canvas) {
