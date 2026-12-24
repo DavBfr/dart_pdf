@@ -5,6 +5,7 @@
 - Add support for table cell column and row spans with `TableCell(columnSpan:, rowSpan:)` [gustl22]
 - Add `TableCell.verticalAlignment` to override the row alignment per cell [Akusuma05]
 - Fix a chart axis with a single value (or only equal values) writing NaN coordinates: the points are placed in the middle of the axis (#1597) [hanming5]
+- Fix SVG `<image>` data URIs that are not 8-bit RGBA PNG files (palette, grayscale, RGB, 16-bit PNG and JPEG): they threw a `RangeError` or were drawn with wrong colors (#1807) [cleoanka]
 
 ## 3.14.0
 
