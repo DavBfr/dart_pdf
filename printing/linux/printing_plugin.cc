@@ -284,12 +284,12 @@ struct RasterPageMessage {
 static gboolean deliver_raster_page(gpointer data) {
   auto message = static_cast<RasterPageMessage*>(data);
   g_autoptr(FlValue) map = fl_value_new_map();
-  fl_value_set_string(
+  fl_value_set_string_take(
       map, "image",
       fl_value_new_uint8_list(message->image.data(), message->image.size()));
-  fl_value_set_string(map, "width", fl_value_new_int(message->width));
-  fl_value_set_string(map, "height", fl_value_new_int(message->height));
-  fl_value_set_string(map, "job", fl_value_new_int(message->job));
+  fl_value_set_string_take(map, "width", fl_value_new_int(message->width));
+  fl_value_set_string_take(map, "height", fl_value_new_int(message->height));
+  fl_value_set_string_take(map, "job", fl_value_new_int(message->job));
   fl_method_channel_invoke_method(message->channel, "onPageRasterized", map,
                                   nullptr, nullptr, nullptr);
   return G_SOURCE_REMOVE;
@@ -326,10 +326,10 @@ struct RasterEndMessage {
 static gboolean deliver_raster_end(gpointer data) {
   auto message = static_cast<RasterEndMessage*>(data);
   g_autoptr(FlValue) map = fl_value_new_map();
-  fl_value_set_string(map, "job", fl_value_new_int(message->job));
+  fl_value_set_string_take(map, "job", fl_value_new_int(message->job));
   if (message->has_error) {
-    fl_value_set_string(map, "error",
-                        fl_value_new_string(message->error.c_str()));
+    fl_value_set_string_take(map, "error",
+                             fl_value_new_string(message->error.c_str()));
   }
   fl_method_channel_invoke_method(message->channel, "onPageRasterEnd", map,
                                   nullptr, nullptr, nullptr);
@@ -404,13 +404,14 @@ void on_layout(print_job* job,
                double marginRight,
                double marginBottom) {
   g_autoptr(FlValue) map = fl_value_new_map();
-  fl_value_set_string(map, "job", fl_value_new_int(job->get_id()));
-  fl_value_set_string(map, "width", fl_value_new_float(pageWidth));
-  fl_value_set_string(map, "height", fl_value_new_float(pageHeight));
-  fl_value_set_string(map, "marginLeft", fl_value_new_float(marginLeft));
-  fl_value_set_string(map, "marginTop", fl_value_new_float(marginTop));
-  fl_value_set_string(map, "marginRight", fl_value_new_float(marginRight));
-  fl_value_set_string(map, "marginBottom", fl_value_new_float(marginBottom));
+  fl_value_set_string_take(map, "job", fl_value_new_int(job->get_id()));
+  fl_value_set_string_take(map, "width", fl_value_new_float(pageWidth));
+  fl_value_set_string_take(map, "height", fl_value_new_float(pageHeight));
+  fl_value_set_string_take(map, "marginLeft", fl_value_new_float(marginLeft));
+  fl_value_set_string_take(map, "marginTop", fl_value_new_float(marginTop));
+  fl_value_set_string_take(map, "marginRight", fl_value_new_float(marginRight));
+  fl_value_set_string_take(map, "marginBottom",
+                           fl_value_new_float(marginBottom));
 
   fl_method_channel_invoke_method(job->get_channel(), "onLayout", map, nullptr,
                                   on_layout_response_cb, job);
@@ -418,10 +419,10 @@ void on_layout(print_job* job,
 
 void on_completed(print_job* job, bool completed, const char* error) {
   g_autoptr(FlValue) map = fl_value_new_map();
-  fl_value_set_string(map, "job", fl_value_new_int(job->get_id()));
-  fl_value_set_string(map, "completed", fl_value_new_bool(completed));
+  fl_value_set_string_take(map, "job", fl_value_new_int(job->get_id()));
+  fl_value_set_string_take(map, "completed", fl_value_new_bool(completed));
   if (error != nullptr) {
-    fl_value_set_string(map, "error", fl_value_new_string(error));
+    fl_value_set_string_take(map, "error", fl_value_new_string(error));
   }
 
   fl_method_channel_invoke_method(job->get_channel(), "onCompleted", map,
