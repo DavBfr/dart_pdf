@@ -235,6 +235,10 @@ class TextStyle {
 
   final PdfTextRenderingMode? renderingMode;
 
+  /// Creates a copy of this text style replacing the specified properties.
+  ///
+  /// [font] replaces the face used by the resulting weight and style. A face
+  /// given explicitly, such as [fontBold], takes precedence over it.
   TextStyle copyWith({
     PdfColor? color,
     Font? font,
@@ -257,6 +261,20 @@ class TextStyle {
     double? decorationThickness,
     PdfTextRenderingMode? renderingMode,
   }) {
+    if (font != null) {
+      final bold = (fontWeight ?? this.fontWeight) == FontWeight.bold;
+      final italic = (fontStyle ?? this.fontStyle) == FontStyle.italic;
+      if (bold && italic) {
+        fontBoldItalic ??= font;
+      } else if (bold) {
+        fontBold ??= font;
+      } else if (italic) {
+        fontItalic ??= font;
+      } else {
+        fontNormal ??= font;
+      }
+    }
+
     return TextStyle(
       inherit: inherit,
       color: color ?? this.color,
@@ -312,6 +330,20 @@ class TextStyle {
     );
     assert(heightFactor == 1.0 && heightDelta == 0.0);
 
+    if (font != null) {
+      final bold = fontWeight == FontWeight.bold;
+      final italic = fontStyle == FontStyle.italic;
+      if (bold && italic) {
+        fontBoldItalic ??= font;
+      } else if (bold) {
+        fontBold ??= font;
+      } else if (italic) {
+        fontItalic ??= font;
+      } else {
+        fontNormal ??= font;
+      }
+    }
+
     return TextStyle(
       inherit: inherit,
       color: color ?? this.color,
@@ -351,10 +383,10 @@ class TextStyle {
     return copyWith(
       color: other.color,
       font: other.font,
-      fontNormal: other.fontNormal,
-      fontBold: other.fontBold,
-      fontItalic: other.fontItalic,
-      fontBoldItalic: other.fontBoldItalic,
+      fontNormal: other.fontNormal ?? fontNormal,
+      fontBold: other.fontBold ?? fontBold,
+      fontItalic: other.fontItalic ?? fontItalic,
+      fontBoldItalic: other.fontBoldItalic ?? fontBoldItalic,
       fontFallback: [...other.fontFallback, ...fontFallback],
       fontSize: other.fontSize,
       fontWeight: other.fontWeight,
