@@ -86,21 +86,21 @@ static gboolean add_printer(GtkPrinter* printer, gpointer data) {
   auto loc = gtk_printer_get_location(printer);
   auto cmt = gtk_printer_get_description(printer);
 
-  fl_value_set_string(map, "url", fl_value_new_string(name));
-  fl_value_set_string(map, "name", fl_value_new_string(name));
+  fl_value_set_string_take(map, "url", fl_value_new_string(name));
+  fl_value_set_string_take(map, "name", fl_value_new_string(name));
   if (loc) {
-    fl_value_set_string(map, "location", fl_value_new_string(loc));
+    fl_value_set_string_take(map, "location", fl_value_new_string(loc));
   }
   if (cmt) {
-    fl_value_set_string(map, "comment", fl_value_new_string(cmt));
+    fl_value_set_string_take(map, "comment", fl_value_new_string(cmt));
   }
-  fl_value_set_string(map, "default",
-                      fl_value_new_bool(gtk_printer_is_default(printer)));
-  fl_value_set_string(map, "available",
-                      fl_value_new_bool(gtk_printer_is_active(printer) &&
+  fl_value_set_string_take(map, "default",
+                           fl_value_new_bool(gtk_printer_is_default(printer)));
+  fl_value_set_string_take(map, "available",
+                           fl_value_new_bool(gtk_printer_is_active(printer) &&
                                         gtk_printer_accepts_pdf(printer)));
 
-  fl_value_append(printers, map);
+  fl_value_append_take(printers, map);
   return false;
 }
 
@@ -464,11 +464,11 @@ void print_job::raster_pdf(const uint8_t data[],
 
 FlValue* print_job::printing_info() {
   FlValue* result = fl_value_new_map();
-  fl_value_set_string(result, "canPrint", fl_value_new_bool(true));
-  fl_value_set_string(result, "canShare", fl_value_new_bool(true));
-  fl_value_set_string(result, "canRaster", fl_value_new_bool(true));
-  fl_value_set_string(result, "canListPrinters", fl_value_new_bool(true));
-  fl_value_set_string(result, "directPrint", fl_value_new_bool(true));
-  fl_value_set_string(result, "dynamicLayout", fl_value_new_bool(true));
+  fl_value_set_string_take(result, "canPrint", fl_value_new_bool(true));
+  fl_value_set_string_take(result, "canShare", fl_value_new_bool(true));
+  fl_value_set_string_take(result, "canRaster", fl_value_new_bool(true));
+  fl_value_set_string_take(result, "canListPrinters", fl_value_new_bool(true));
+  fl_value_set_string_take(result, "directPrint", fl_value_new_bool(true));
+  fl_value_set_string_take(result, "dynamicLayout", fl_value_new_bool(true));
   return result;
 }
