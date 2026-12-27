@@ -113,6 +113,9 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
     }
 
     private var urlObservation: NSKeyValueObservation?
+    private weak var htmlWebView: WKWebView?
+    private var htmlConversionFinished = false
+    private var htmlRenderScheduled = false
     private var jobName: String?
     private var printerName: String?
     private var orientation: UIPrintInfo.Orientation?
@@ -227,6 +230,17 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
         layoutLock.unlock()
         for request in requests {
             finish(request, succeeded: false)
+        }
+        let cancelHtml = { [self] in
+            htmlConversionFinished = true
+            urlObservation = nil
+            htmlWebView?.removeFromSuperview()
+            htmlWebView = nil
+        }
+        if Thread.isMainThread {
+            cancelHtml()
+        } else {
+            DispatchQueue.main.async(execute: cancelHtml)
         }
     }
 
@@ -562,52 +576,93 @@ public class PrintJob: UIPrintPageRenderer, UIPrintInteractionControllerDelegate
             printing.onHtmlError(printJob: self, error: "No key window available to render HTML to PDF")
             return
         }
-        let wkWebView = WKWebView(frame: rootView.bounds)
+
+        // Use an isolated in-memory data store instead of wiping
+        // WKWebsiteDataStore.default(), which is shared with any visible
+        // WKWebView in the app and would otherwise delete its cookies and
+        // localStorage after every conversion.
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = WKWebsiteDataStore.nonPersistent()
+
+        let wkWebView = WKWebView(frame: rootView.bounds, configuration: configuration)
         wkWebView.isHidden = true
-        wkWebView.tag = 100
-        viewController?.view.addSubview(wkWebView)
-        wkWebView.loadHTMLString(data, baseURL: baseUrl ?? Bundle.main.bundleURL)
+        rootView.addSubview(wkWebView)
+        htmlWebView = wkWebView
 
-        urlObservation = wkWebView.observe(\.isLoading, changeHandler: { _, _ in
-            // this is workaround for issue with loading local images
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                // assign the print formatter to the print page renderer
-                let renderer = UIPrintPageRenderer()
-                renderer.addPrintFormatter(wkWebView.viewPrintFormatter(), startingAtPageAt: 0)
+        htmlConversionFinished = false
+        htmlRenderScheduled = false
 
-                // assign paperRect and printableRect values
-                renderer.setValue(rect, forKey: "paperRect")
-                renderer.setValue(margin, forKey: "printableRect")
+        // Watchdog: always complete so the Dart future cannot hang forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak wkWebView] in
+            guard let self = self, !self.htmlConversionFinished else { return }
+            self.htmlConversionFinished = true
+            self.urlObservation = nil
+            wkWebView?.removeFromSuperview()
+            self.htmlWebView = nil
+            self.printing.onHtmlError(printJob: self, error: "Timed out while rendering HTML to PDF")
+        }
 
-                // create pdf context and draw each page
-                let pdfData = NSMutableData()
-                UIGraphicsBeginPDFContextToData(pdfData, rect, nil)
+        // Only render once loading has finished (isLoading == false). Firing
+        // when loading starts can render an incomplete document and report a
+        // result twice.
+        urlObservation = wkWebView.observe(\.isLoading, options: [.new], changeHandler: { [weak self] webView, _ in
+            guard let self = self, !webView.isLoading, !self.htmlConversionFinished, !self.htmlRenderScheduled else { return }
+            self.htmlRenderScheduled = true
 
-                for i in 0 ..< renderer.numberOfPages {
-                    UIGraphicsBeginPDFPage()
-                    renderer.drawPage(at: i, in: UIGraphicsGetPDFContextBounds())
+            let render = { [weak self, weak webView] in
+                guard let self = self, let webView = webView else { return }
+                self.renderHtmlPdf(from: webView, pageRect: rect, printableRect: margin)
+            }
+
+            if #available(iOS 14.0, *) {
+                // Wait for embedded web fonts to finish loading so the PDF is
+                // not drawn with fallback fonts, then let layout settle briefly.
+                webView.callAsyncJavaScript(
+                    "if (document.fonts && document.fonts.ready) { await document.fonts.ready; } return true;",
+                    arguments: [:],
+                    in: nil,
+                    in: .page
+                ) { _ in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: render)
                 }
-
-                UIGraphicsEndPDFContext()
-
-                if let viewWithTag = viewController?.view.viewWithTag(wkWebView.tag) {
-                    viewWithTag.removeFromSuperview() // remove hidden webview when pdf is generated
-
-                    // clear WKWebView cache
-                    if #available(iOS 9.0, *) {
-                        WKWebsiteDataStore.default().fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { records in
-                            for record in records {
-                                WKWebsiteDataStore.default().removeData(ofTypes: record.dataTypes, for: [record], completionHandler: {})
-                            }
-                        }
-                    }
-                }
-
-                // dispose urlObservation
-                self.urlObservation = nil
-                self.printing.onHtmlRendered(printJob: self, pdfData: pdfData as Data)
+            } else {
+                // Workaround for local image loading on older iOS versions.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: render)
             }
         })
+
+        wkWebView.loadHTMLString(data, baseURL: baseUrl ?? Bundle.main.bundleURL)
+    }
+
+    /// Draws the loaded web page into a PDF and reports it at most once.
+    private func renderHtmlPdf(from wkWebView: WKWebView, pageRect rect: CGRect, printableRect margin: CGRect) {
+        if htmlConversionFinished { return }
+        htmlConversionFinished = true
+        urlObservation = nil
+
+        // assign the print formatter to the print page renderer
+        let renderer = UIPrintPageRenderer()
+        renderer.addPrintFormatter(wkWebView.viewPrintFormatter(), startingAtPageAt: 0)
+
+        // assign paperRect and printableRect values
+        renderer.setValue(rect, forKey: "paperRect")
+        renderer.setValue(margin, forKey: "printableRect")
+
+        // create pdf context and draw each page
+        let pdfData = NSMutableData()
+        UIGraphicsBeginPDFContextToData(pdfData, rect, nil)
+
+        for i in 0 ..< renderer.numberOfPages {
+            UIGraphicsBeginPDFPage()
+            renderer.drawPage(at: i, in: UIGraphicsGetPDFContextBounds())
+        }
+
+        UIGraphicsEndPDFContext()
+
+        wkWebView.removeFromSuperview()
+        htmlWebView = nil
+
+        printing.onHtmlRendered(printJob: self, pdfData: pdfData as Data)
     }
 
     static func pickPrinter(result: @escaping FlutterResult, withSourceRect rect: CGRect) {
