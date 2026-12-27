@@ -42,6 +42,7 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
         for job in jobs.values {
             job.cancelPendingLayouts()
         }
+        jobs.removeAll()
     }
 
     /// Flutter method handlers
@@ -114,6 +115,7 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             let marginRight = CGFloat((args["marginRight"] as? NSNumber)?.floatValue ?? 0.0)
             let marginBottom = CGFloat((args["marginBottom"] as? NSNumber)?.floatValue ?? 0.0)
             let printJob = PrintJob(printing: self, index: args["job"] as! Int)
+            jobs[args["job"] as! UInt32] = printJob
 
             printJob.convertHtml(
                 args["html"] as! String,
@@ -215,6 +217,7 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "doc": FlutterStandardTypedData(bytes: pdfData),
             "job": printJob.index,
         ]
+        jobs.removeValue(forKey: UInt32(printJob.index))
         DispatchQueue.main.async {
             self.channel.invokeMethod("onHtmlRendered", arguments: data)
         }
@@ -226,6 +229,7 @@ public class PrintingPlugin: NSObject, FlutterPlugin {
             "error": error,
             "job": printJob.index,
         ]
+        jobs.removeValue(forKey: UInt32(printJob.index))
         DispatchQueue.main.async {
             self.channel.invokeMethod("onHtmlError", arguments: data)
         }
