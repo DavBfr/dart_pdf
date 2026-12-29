@@ -93,6 +93,8 @@ class SvgPath extends SvgOperation {
 
     ry ??= rx ?? 0;
     rx ??= ry;
+    rx = math.min(rx, width / 2);
+    ry = math.min(ry, height / 2);
     final topRight = rx != 0 || ry != 0 ? 'a $rx $ry 0 0 1 $rx $ry' : '';
     final bottomRight = rx != 0 || ry != 0 ? 'a $rx $ry 0 0 1 ${-rx} $ry' : '';
     final bottomLeft = rx != 0 || ry != 0
